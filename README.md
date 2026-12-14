@@ -8,8 +8,8 @@ The practicals run in your browser with **Google Colab**. You only need a Google
 
 | | Practical | Session | Open |
 |---|---|---|---|
-| 1 | **Time first: a pixel's year in 128 numbers**<br>Read NDVI curves, describe them with your own metrics, compare with a learned embedding (TESSERA), and ask what a pixel-wise embedding misses about space. | Time vs space · ~35 min | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/MandLisa/Teaching_DE_BigEarthData/blob/main/Embeddings_time_first_colab_launcher.ipynb) |
-| 2 | **Embeddings: from pixels to maps**<br>Practical 1 plus the follow-up: look at the embedding of a whole area, compare places, group them, test against a spectral baseline and a land cover map, optionally for an area of your own choice. Includes the assignment building blocks. | Representation learning · 60 min + assignment | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/MandLisa/Teaching_DE_BigEarthData/blob/main/Embeddings_pixels_to_maps_colab_launcher.ipynb) |
+| 1 | **Engineered features vs. learned embeddings**<br>Read NDVI curves, build your own feature space, then explore a learned embedding (TESSERA) from a single pixel to the whole area. Compare both descriptions fairly and test what pixel-wise descriptions miss about space. | Time vs space · ~75 min | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/MandLisa/Teaching_DE_BigEarthData/blob/main/Embeddings_time_first_colab_launcher.ipynb) |
+| 2 | **Embeddings: from pixels to maps**<br>Compute embeddings for the course area or an area of your own choice, look at them as maps, compare places, group them, and test them against a spectral baseline and a land cover map. Includes the assignment building blocks. | Representation learning · 60 min + assignment | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/MandLisa/Teaching_DE_BigEarthData/blob/main/Embeddings_pixels_to_maps_colab_launcher.ipynb) |
 
 ## How to start
 
@@ -49,3 +49,7 @@ This is a teaching setup. The published TESSERA embeddings use Sentinel-1 *and* 
 - Zanaga, D. et al. (2022). ESA WorldCover 10 m 2021 v200. [doi:10.5281/zenodo.7254221](https://doi.org/10.5281/zenodo.7254221)
 
 Contains modified Copernicus Sentinel data (2024).
+
+## Contact
+
+Lisa Mandl, Z_GIS, University of Salzburg
