@@ -7,10 +7,6 @@
 #     "scikit-learn",
 #     "scipy",
 # ]
-#
-# [tool.marimo.runtime]
-# auto_instantiate = true
-# on_cell_change = "autorun"
 # ///
 
 import marimo
@@ -29,24 +25,26 @@ def _(mo):
     # Hands-on: engineered features vs. learned embeddings
     ### Digital Earth: Big Earth Data Concepts · Time vs space
 
-    In the theory part you saw how the time series of a pixel can be described. The classic way is that we design the description ourselves:
-    we compute features such as the median NDVI or a water index. A newer way is to let a model learn the description from millions of
-    satellite time series. The result is called an embedding: a list of numbers for every pixel, chosen by the model.
+    In the theory part you saw how the time series of a pixel can be described. Classically, we design this description ourselves.
+    We compute spectral indices such as the NDVI or a water index, statistics of the time series such as the median or the seasonal amplitude,
+    or spatial features such as texture, which describe the neighbourhood of a pixel.
+    Representation learning takes a different approach. A model learns the description itself from millions of unlabelled satellite time series,
+    without being told which features matter. The result is called an embedding, a list of numbers for every pixel that the model chose itself.
 
     You do not need to know anything about embeddings yet. We build it up step by step, and you try everything yourself.
 
-    Data: Sentinel-2 for the year 2024, a small area of about 3 × 3 km in the Salzach valley south of Salzburg, and embeddings from the model TESSERA.
+    We use Sentinel-2 data of 2024 for a small area of about 3 × 3 km in the Salzach valley south of Salzburg, and embeddings from the model TESSERA.
 
     After this hands-on you can
 
     * describe the time series of a pixel with engineered features,
     * explain what an embedding is and what its numbers (dimensions) are,
-    * explain what "close" means in an embedding: similar time series, not neighbours on the ground,
-    * name the main difference: in feature engineering the human decides what matters, in an embedding the model decides,
-    * name what both of them ignore: the space around a pixel.
+    * explain why "close" in an embedding means a similar time series and not a neighbour on the ground,
+    * explain that in feature engineering the human decides what matters, while in an embedding the model decides,
+    * name what both of them ignore, namely the space around a pixel.
 
-    | Part | What you do | Time |
-    |---|---|---|
+    | Part | What you do | ⏱ Time |
+    |:---|:---|:---|
     | 1 | Read the NDVI curves of six pixels | 10 min |
     | 2 | Engineered features: build your own feature space | 10 min |
     | 3 | What is an embedding? | 25 min |
@@ -56,13 +54,14 @@ def _(mo):
 
     How to work with this notebook
 
-    * This is a marimo notebook. It runs by itself: when you open it, all cells are computed (loading the data takes about a minute).
-    * When you change a menu or a slider, everything that depends on it updates automatically.
-    * Most code is hidden, because it only draws plots. The text above each cell says what happens.
-      If you are curious, move the mouse over a cell and click the eye symbol to show the code.
-    * A few short code cells are visible on purpose. You can change them and run them again with Shift + Enter.
-    * Type your answers into the text boxes. They are saved automatically.
-    * Parts 1 to 4: work in pairs. Part 5: work on your own.
+    * This is a marimo notebook. Run the code cells one after another, from top to bottom.
+      Move the mouse over a cell and click ▶ on its right, or click into the cell and press Shift + Enter. Text cells do not need to be run.
+    * Once a cell has run, it stays live. When you then change a menu or a slider, everything that depends on it updates automatically.
+    * Most code is hidden because it only draws plots. The first line of each code cell and the text above it say what happens.
+      If you are curious, move the mouse over a cell and click the eye symbol to show the whole code.
+    * A few short code cells are fully visible on purpose. Change them and run them again.
+    * ✏️ marks a task, 💬 marks a question. Type your answers into the text boxes. They are saved automatically.
+    * Work in pairs in Parts 1 to 4, and on your own in Part 5.
     """)
 
 
@@ -71,13 +70,13 @@ def _(mo):
     mo.md(r"""
     ## Setup
 
-    The next two cells load the Python packages and our helper functions, download the data file (if it is not there yet)
-    and prepare everything for the parts below. You do not have to do anything. Wait until you see "Data loaded".
+    ▶ Run the two cells below. The first loads the Python packages and our helper functions. The second downloads the data file
+    (if it is not there yet) and prepares everything for the parts below. This takes about a minute. Wait until you see "Data loaded".
 
-    What is in the data file:
+    The data file contains
 
-    * Sentinel-2 surface reflectance for 2024: the two least cloudy days of every month, clouds masked.
-    * TESSERA embeddings, computed from exactly these Sentinel-2 data with the TESSERA model (University of Cambridge).
+    * Sentinel-2 surface reflectance for 2024, with the two least cloudy days of every month and clouds masked,
+    * TESSERA embeddings, computed from exactly these Sentinel-2 data with the TESSERA model (University of Cambridge),
     * ESA WorldCover, a land cover map with 10 m pixels. We use it as reference, but it is not perfect either.
     """)
 
@@ -194,10 +193,25 @@ def _():
         SAVED_ANSWERS = {}
 
 
+    def save_answer(key, value):
+        """Save one answer to my_answers.json and my_answers.md (called every time you change an answer)."""
+        SAVED_ANSWERS[key] = value
+        with open(ANSWERS_FILE, "w") as _f:
+            json.dump(SAVED_ANSWERS, _f, indent=1, ensure_ascii=False)
+        with open("my_answers.md", "w", encoding="utf8") as _f:
+            _f.write(answers_text())
+
+
+    def answers_text():
+        """All answers as readable text."""
+        return "# My answers\n\n" + "\n\n".join(f"{_k}: {_v}" for _k, _v in SAVED_ANSWERS.items() if _v.strip()) + "\n"
+
+
     def answers(*questions, rows=3):
         """Text boxes for your answers. questions: ("Q1", "label"), ..."""
-        return mo.ui.dictionary({key: mo.ui.text_area(value=SAVED_ANSWERS.get(key, ""), label=f"{key} {label}",
-                                                      placeholder="your answer", rows=rows, full_width=True)
+        return mo.ui.dictionary({key: mo.ui.text_area(value=SAVED_ANSWERS.get(key, ""), label=f"💬 {key} {label}",
+                                                      placeholder="your answer", rows=rows, full_width=True,
+                                                      on_change=lambda v, key=key: save_answer(key, v))
                                  for key, label in questions})
     return (
         ANSWERS_FILE,
@@ -211,6 +225,7 @@ def _():
         WC_NAMES,
         WC_TO_GUESS,
         answers,
+        answers_text,
         json,
         knn_score,
         load_aoi,
@@ -220,6 +235,7 @@ def _():
         np,
         os,
         plt,
+        save_answer,
         show,
         true_colour,
         unit,
@@ -358,25 +374,25 @@ def _(
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Part 1 · Read the curves (10 min)
+    ## Part 1 · Read the curves (⏱ 10 min)
 
-    Goal: get a feeling for what the time series of one pixel tells you about the surface.
+    The goal is to get a feeling for what the time series of one pixel tells you about the surface.
 
     Below are six pixels from our area, called A to F. For each pixel you see its NDVI on every cloud-free day of the year.
-    This is what a "time first" analysis works with: one pixel, its values through time, and nothing around it.
+    This is exactly what a "time first" analysis works with, one pixel and its values through time, but nothing around it.
     Two of the six pixels have the same land cover type on purpose.
 
-    Task 1.1: Look at each curve and guess what the surface is. Choose your guess in the menus below the plot.
+    ✏️ Task 1.1 · Look at each curve and guess what the surface is. Choose your guess in the menus below the plot.
 
-    Reading tips: forests stay green for a long time and change slowly. Meadows are cut several times, so their NDVI drops and recovers.
+    Some reading tips. Forests stay green for a long time and change slowly. Meadows are cut several times, so their NDVI drops and recovers.
     Fields have one sharp peak (growing, then harvest). Water stays around or below zero. Roofs and roads stay low all year.
-    Careful with winter: snow also pushes NDVI down to about zero.
+    Careful with winter, because snow also pushes NDVI down to about zero.
     """)
 
 
 @app.cell(hide_code=True)
 def _(LETTERS, MONTH_TICKS, aoi, ndvi_series, plt, show, six_pixels):
-    # One small plot per pixel: NDVI on all cloud-free days
+    # One small plot per pixel with the NDVI of all cloud-free days
     _fig, _axes = plt.subplots(2, 3, figsize=(11, 5.2), sharex=True, sharey=True)
     for _ax, _letter, (_r, _c) in zip(_axes.flat, LETTERS, six_pixels["rowcol"]):
         _doy, _nd = ndvi_series(aoi, _r, _c)
@@ -404,7 +420,7 @@ def _(LETTERS, mo):
 
 @app.cell(hide_code=True)
 def _(LETTERS, aoi, guesses, mo, plt, reveal, show, six_pixels, true_colour):
-    # The answers: where are the pixels, and what does the land cover map say?
+    # The answers, with the position of the pixels and what the land cover map says
     mo.stop(not reveal.value, mo.md("Make your guesses, then flip the switch."))
     _fig, _ax = plt.subplots(figsize=(6.5, 6.5))
     _ax.imshow(true_colour(aoi))
@@ -418,7 +434,7 @@ def _(LETTERS, aoi, guesses, mo, plt, reveal, show, six_pixels, true_colour):
         _g = guesses.value[_letter]
         _correct += _g == _truth
         _rows.append(f"| {_letter} | {_g} | {_truth} |")
-    _table = "\n".join(["| Pixel | Your guess | Land cover map |", "|---|---|---|"] + _rows)
+    _table = "\n".join(["| Pixel | Your guess | Land cover map |", "|:---|:---|:---|"] + _rows)
     mo.hstack([show(_fig), mo.md(f"{_table}\n\n{_correct} of {len(LETTERS)} match the land cover map.")])
     return
 
@@ -434,20 +450,20 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Part 2 · Engineered features (10 min)
+    ## Part 2 · Engineered features (⏱ 10 min)
 
-    Goal: see that the features you choose decide what a classifier can tell apart.
+    The goal is to see that the features you choose decide what a classifier can tell apart.
 
     Reading curves by eye does not work for millions of pixels. The classic way is to describe each curve with a few numbers
     that you design yourself. Each number has a name and a clear meaning. We call them engineered features.
 
-    > In feature engineering, the human decides what matters: the bands, the index, the statistic and the time window.
+    > In feature engineering, the human decides what matters, namely the bands, the index, the statistic and the time window.
     > Everything you did not think of is not in the description.
 
     The notebook has computed eight such features for every pixel:
 
     | Feature | What it measures |
-    |---|---|
+    |:---|:---|
     | NDVI 10th / 50th (median) / 90th percentile | how green the pixel is on its "bad", typical and "good" days |
     | NDVI amplitude (p90 - p10) | how much the greenness changes over the year |
     | NDVI variability (std) | how restless the curve is (mowing, harvest, snow) |
@@ -457,10 +473,10 @@ def _(mo):
 
     ### 2.1 Your feature space
 
-    Two features span a feature space: each feature is one axis, each pixel is one point. Below you see about 4,000 random pixels,
+    Two features span a feature space, in which each feature is one axis and each pixel is one point. Below you see about 4,000 random pixels,
     coloured by the land cover map.
 
-    Task 2.1: Choose two features. Which land cover types separate, which overlap? Try at least four pairs and look for the best one.
+    ✏️ Task 2.1 · Choose two features. Which land cover types separate, which overlap? Try at least four pairs and look for the best one.
 
     The score shows how often a simple classifier gets the land cover right when it only knows your two numbers (100 % = always right).
     The classifier gives each pixel the land cover that is most common among the 5 closest points in the feature space.
@@ -513,7 +529,7 @@ def _(mo):
     ### 2.2 What makes a good feature?
 
     The classifier only knows the position of the points. It can tell two land cover types apart only if they end up in different parts
-    of the feature space. Two things you may have noticed:
+    of the feature space. You may have noticed two things.
 
     * Similar features add little. NDVI median and NDVI summer mean measure almost the same thing, so the points lie on a diagonal line.
     * Other bands open new directions. All NDVI features use only red and near infrared. NDWI and NDBI bring in the green
@@ -532,7 +548,7 @@ def _(FEATURE_NAMES, feature_table, knn_score, mo, sample, score_two):
     score_eight = knn_score(feature_table(FEATURE_NAMES), sample["label"])
     mo.md(f"""
     | Description of each pixel | Numbers per pixel | Score |
-    |---|---|---|
+    |:---|:---|:---|
     | Your two features | 2 | {score_two:.0%} |
     | All eight engineered features | 8 | {score_eight:.0%} |
     """)
@@ -550,7 +566,7 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Part 3 · What is an embedding? (25 min)
+    ## Part 3 · What is an embedding? (⏱ 25 min)
 
     So far you decided how to describe a pixel. Now a model does it.
 
@@ -585,17 +601,17 @@ def _(LETTERS, aoi, np, six_pixels):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    A long list of numbers is hard to read. Below you see the same pixel described in three ways: its NDVI curve,
-    its eight engineered features (standardised: 0 = average pixel of the area), and its 128 embedding numbers.
+    A long list of numbers is hard to read. Below you see the same pixel described in three ways, by its NDVI curve,
+    its eight engineered features (standardised, 0 = average pixel of the area) and its 128 embedding numbers.
 
-    Task 3.1: Look at one pixel. Then add a second pixel, first one that should be similar (the two pixels with the same land cover type),
+    ✏️ Task 3.1 · Look at one pixel. Then add a second pixel, first one that should be similar (the two pixels with the same land cover type),
     then one that is very different. In which description can you explain the difference? In which can you only see it?
     """)
 
 
 @app.cell(hide_code=True)
 def _(LETTERS, mo, six_pixels):
-    # Menus: one pixel, and a second one to compare
+    # Menus for one pixel and a second one to compare
     _opts = {f"{_l} · {_a}": _l for _l, _a in zip(LETTERS, six_pixels["answer"])}
     pix_a = mo.ui.dropdown(_opts, value=list(_opts)[0], label="pixel")
     pix_b = mo.ui.dropdown({"none": "none", **_opts}, value="none", label="compare with")
@@ -650,10 +666,10 @@ def _(mo):
     mo.md(r"""
     ### 3.2 Six pixels as barcodes
 
-    Another way to show an embedding is a barcode: one row per pixel, one small box per dimension.
+    Another way to show an embedding is a barcode, with one row per pixel and one small box per dimension.
     Red means a high value, blue a low value. The row labels show the land cover map.
 
-    Task 3.2: Which rows look alike? Does this fit the land cover? Is there a single dimension that tells you "this is forest"?
+    ✏️ Task 3.2 · Which rows look alike? Does this fit the land cover? Is there a single dimension that tells you "this is forest"?
     """)
 
 
@@ -676,7 +692,7 @@ def _(LETTERS, np, plt, show, six_pixels):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 3.3 Proximity: how close are two embeddings?
+    ### 3.3 Proximity · how close are two embeddings?
 
     Two pixels are close in the embedding if their lists of numbers are similar.
     A common way to measure this is the cosine similarity. You multiply the two lists number by number, add everything up,
@@ -706,7 +722,7 @@ def _(mo):
     mo.md(r"""
     The table below shows the cosine similarity for all pairs of the six pixels at once.
 
-    Task 3.3: Which pair is most similar, which is least similar? Does this match what you saw in the curves in Part 1?
+    ✏️ Task 3.3 · Which pair is most similar, which is least similar? Does this match what you saw in the curves in Part 1?
     """)
 
 
@@ -735,16 +751,16 @@ def _(LETTERS, plt, show, six_pixels, unit):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 3.4 The embedding space: close in the embedding, but far on the ground?
+    ### 3.4 The embedding space · close in the embedding, but far on the ground?
 
     Just like your two features spanned a feature space in Part 2, the 128 numbers span an embedding space with 128 axes.
     Every pixel is one point in it. We cannot draw 128 axes, so the left plot shows the two directions in which the pixels differ most
     (the first two principal components of a PCA). The right plot shows the same pixels on the map.
 
-    The key idea: pixels with a similar year end up close to each other in the embedding space, no matter where they are on the ground.
+    The key idea is that pixels with a similar year end up close to each other in the embedding space, no matter where they are on the ground.
     Two meadows 3 km apart can be neighbours in the embedding space, while a meadow and the roof right next to it are far apart.
 
-    Task 3.4: Choose a pixel. The orange circles are the pixels that are closest to it in the embedding space (highest cosine similarity).
+    ✏️ Task 3.4 · Choose a pixel. The orange circles are the pixels that are closest to it in the embedding space (highest cosine similarity).
     Where are they on the map? Which land cover types have their own region in the embedding space, which overlap?
     """)
 
@@ -760,25 +776,16 @@ def _(LETTERS, mo, six_pixels):
 
 
 @app.cell(hide_code=True)
-def _(PCA, sample):
-    # PCA of the sample embeddings (used for the plot below)
-    pca_sample = PCA(n_components=2, random_state=0).fit(sample["embeddings"])
-    sample_xy = pca_sample.transform(sample["embeddings"])
-    return pca_sample, sample_xy
-
-
-@app.cell(hide_code=True)
 def _(
     LETTERS,
+    PCA,
     WC_COLOURS,
     WC_NAMES,
     aoi,
     mo,
     np,
-    pca_sample,
     plt,
     sample,
-    sample_xy,
     show,
     six_pixels,
     space_letter,
@@ -787,16 +794,18 @@ def _(
     unit,
 ):
     # The embedding space (left) and the same pixels on the map (right)
+    _pca2 = PCA(n_components=2, random_state=0).fit(sample["embeddings"])
+    _xy = _pca2.transform(sample["embeddings"])
     _E = sample["embeddings"]
     _i = LETTERS.index(space_letter.value)
     _ref = six_pixels["embeddings"][_i]
-    _ref_xy = pca_sample.transform(_ref[None])[0]
+    _ref_xy = _pca2.transform(_ref[None])[0]
     _r0, _c0 = six_pixels["rowcol"][_i]
     _close = np.argsort(-(unit(_E) @ unit(_ref)))[:space_n.value]
     _cols = [WC_COLOURS[_c] for _c in sample["label"]]
     _fig, _axes = plt.subplots(1, 2, figsize=(13, 6))
-    _axes[0].scatter(sample_xy[:, 0], sample_xy[:, 1], s=5, alpha=0.35, c=_cols)
-    _axes[0].scatter(sample_xy[_close, 0], sample_xy[_close, 1], s=28, facecolors="none", edgecolors="#D9822B", linewidths=1.3)
+    _axes[0].scatter(_xy[:, 0], _xy[:, 1], s=5, alpha=0.35, c=_cols)
+    _axes[0].scatter(_xy[_close, 0], _xy[_close, 1], s=28, facecolors="none", edgecolors="#D9822B", linewidths=1.3)
     _axes[0].scatter([_ref_xy[0]], [_ref_xy[1]], s=200, marker="x", c="red", linewidths=3)
     for _c in sample["classes"]:
         _axes[0].scatter([], [], s=30, color=WC_COLOURS[_c], label=WC_NAMES[_c])
@@ -814,7 +823,7 @@ def _(
     _d_all = np.median(np.hypot(sample["rows"] - _r0, sample["cols"] - _c0)) * _px
     mo.vstack([show(_fig), mo.md(
         f"Median distance on the ground from pixel {space_letter.value}: {_d_close:.0f} m for its closest pixels in the embedding space, "
-        f"{_d_all:.0f} m for all pixels. Note: the left plot shows only 2 of 128 directions, so it cannot show every neighbour correctly.")])
+        f"{_d_all:.0f} m for all pixels. Keep in mind that the left plot shows only 2 of 128 directions, so it cannot show every neighbour correctly.")])
     return
 
 
@@ -823,18 +832,18 @@ def _(mo):
     mo.md(r"""
     ### 3.5 The embedding as a map
 
-    An embedding can also be shown as a map. Three pictures of the same area:
+    An embedding can also be shown as a map. You see three pictures of the same area.
 
     * Sentinel-2 in true colour.
-    * Engineered features as RGB: red = NDBI (built-up), green = NDVI 90th percentile (vegetation), blue = NDWI (water).
+    * Engineered features as RGB, with red = NDBI (built-up), green = NDVI 90th percentile (vegetation) and blue = NDWI (water).
       Here you know what each colour means, because you designed the features.
-    * Embedding as RGB: a PCA finds the three directions in which the 128 numbers differ most, and we show them as red, green and blue.
+    * Embedding as RGB. A PCA finds the three directions in which the 128 numbers differ most, and we show them as red, green and blue.
       Same colour means similar embedding. The colours themselves mean nothing, another area would get completely different colours.
 
-    Below the three pictures you see one single number at a time, like one band of a satellite image:
-    one engineered feature on the left, one embedding dimension on the right.
+    Below the three pictures you see one single number at a time, like one band of a satellite image,
+    with one engineered feature on the left and one embedding dimension on the right.
 
-    Task 3.5: (a) Say what a red, a green and a blue pixel is in the engineered RGB. Try the same for two colours of the embedding RGB.
+    ✏️ Task 3.5 · (a) Say what a red, a green and a blue pixel is in the engineered RGB. Try the same for two colours of the embedding RGB.
     (b) Look at about five embedding dimensions with the slider. Does any of them show just one land cover type, or do they mix several?
     """)
 
@@ -849,8 +858,8 @@ def _(FEATURE_NAMES, mo):
 
 
 @app.cell(hide_code=True)
-def _(PCA, aoi, features_img, np):
-    # Embedding of the whole area as RGB (first three principal components) and engineered features as RGB
+def _(PCA, aoi, features_img, np, plt, show, true_colour):
+    # Embedding and engineered features of the whole area as RGB, next to Sentinel-2
     _v = aoi["valid"]
     _X = aoi["embeddings"][_v]
     _pca = PCA(n_components=3, random_state=0).fit(_X[np.random.default_rng(0).choice(len(_X), min(20000, len(_X)), replace=False)])
@@ -866,11 +875,7 @@ def _(PCA, aoi, features_img, np):
         _ok = np.isfinite(_f)
         _lo, _hi = np.percentile(_f[_ok], [2, 98])
         eng_rgb[..., _b][_ok] = np.clip((_f[_ok] - _lo) / (_hi - _lo), 0, 1)
-    return emb_rgb, eng_rgb
 
-
-@app.cell(hide_code=True)
-def _(aoi, emb_rgb, eng_rgb, plt, show, true_colour):
     # Three pictures of the area
     _fig, _axes = plt.subplots(1, 3, figsize=(14, 5))
     for _ax, _img, _title in zip(_axes, [true_colour(aoi), eng_rgb, emb_rgb],
@@ -881,7 +886,7 @@ def _(aoi, emb_rgb, eng_rgb, plt, show, true_colour):
         _ax.axis("off")
     _fig.tight_layout()
     show(_fig)
-    return
+    return (emb_rgb,)
 
 
 @app.cell(hide_code=True)
@@ -912,20 +917,20 @@ def _(mo):
     Now the same classifier as in Part 2, the same pixels and the same labels. Only the description of the pixel changes.
     To compare with the same number of values, the third row squeezes the 128 embedding numbers into 8 with a PCA.
 
-    Keep in mind: training and test pixels come from the same small area and are often neighbours.
+    Keep in mind that training and test pixels come from the same small area and are often neighbours.
     All scores would be lower in a new region.
     """)
 
 
 @app.cell(hide_code=True)
 def _(PCA, knn_score, mo, sample, score_eight, score_two):
-    # Same classifier, same pixels, same labels: only the description changes
+    # Same classifier, same pixels, same labels, only the description changes
     _emb8 = PCA(n_components=8, random_state=0).fit_transform(sample["embeddings"])
     score_emb8 = knn_score(_emb8, sample["label"])
     score_emb128 = knn_score(sample["embeddings"], sample["label"])
     mo.md(f"""
     | Description of each pixel | Designed by | Numbers per pixel | Score |
-    |---|---|---|---|
+    |:---|:---|:---|:---|
     | Your two features | you | 2 | {score_two:.0%} |
     | All engineered features | you | 8 | {score_eight:.0%} |
     | Embedding, squeezed to 8 numbers | the model | 8 | {score_emb8:.0%} |
@@ -937,7 +942,7 @@ def _(PCA, knn_score, mo, sample, score_eight, score_two):
 @app.cell(hide_code=True)
 def _(answers, mo):
     # Text box for your answer
-    ans_3 = answers(("Q3", "The embedding is hard to interpret: you cannot say what a single dimension means. "
+    ans_3 = answers(("Q3", "The embedding is hard to interpret, because you cannot say what a single dimension means. "
                            "Name one task where this does not matter, and one where it does."))
     mo.vstack(list(ans_3.values()))
     return (ans_3,)
@@ -946,9 +951,9 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Part 4 · Time first, space never? (7 min)
+    ## Part 4 · Time first, space never? (⏱ 7 min)
 
-    Goal: see that both descriptions ignore the space around a pixel.
+    The goal is to see that both descriptions ignore the space around a pixel.
 
     Your engineered features and the TESSERA embedding are both computed from the time series of one single pixel.
     Neither of them looks at the pixels around it. This is the "time first" view from the theory part.
@@ -956,14 +961,14 @@ def _(mo):
     ### 4.1 A thought experiment
 
     On the right, the same pixels are moved to random places. Each pixel keeps its whole year of observations.
-    For a pixel-wise description nothing changes: every pixel gets the same features and the same embedding as before.
-    For you as a human, almost everything is lost: fields, rivers, roads and villages are gone.
+    For a pixel-wise description nothing changes, because every pixel gets the same features and the same embedding as before.
+    For you as a human almost everything is lost, because fields, rivers, roads and villages are gone.
     """)
 
 
 @app.cell(hide_code=True)
 def _(aoi, emb_rgb, np, plt, show, true_colour):
-    # The same pixels in random places: Sentinel-2 and the embedding map, shuffled in the same way
+    # The same pixels in random places, for Sentinel-2 and the embedding map
     _rgb = true_colour(aoi)
     _H, _W = _rgb.shape[:2]
     _perm = np.random.default_rng(42).permutation(_H * _W)
@@ -985,13 +990,13 @@ def _(mo):
     mo.md(r"""
     ### 4.2 Does space carry information?
 
-    We add two simple spatial features, computed from a window of 5 × 5 pixels (50 m × 50 m) around each pixel:
-    the average NDVI median of the neighbours (is the pixel surrounded by green or by grey?), and how much it varies
-    (a village is a patchwork, a forest or a lake is smooth).
+    We add two simple spatial features, computed from a window of 5 × 5 pixels (50 m × 50 m) around each pixel.
+    The first is the average NDVI median of the neighbours (is the pixel surrounded by green or by grey?).
+    The second is how much it varies (a village is a patchwork, a forest or a lake is smooth).
 
     Then we compute the scores for the real area and for the shuffled area. In the shuffled area the spatial features describe random neighbours.
 
-    Task 4.2: Look at the first row first. How much do the neighbours alone know about a pixel, and what is left after shuffling?
+    ✏️ Task 4.2 · Look at the first row first. How much do the neighbours alone know about a pixel, and what is left after shuffling?
     Then compare with the pixel-wise rows.
     """)
 
@@ -1038,7 +1043,7 @@ def _(
             ("Engineered + 2 spatial features", knn_score(np.column_stack([_eng, _sp_real]), _y), knn_score(np.column_stack([_eng, _sp_shuf]), _y)),
             ("Embedding + 2 spatial features", knn_score(np.column_stack([_emb, _sp_real]), _y), knn_score(np.column_stack([_emb, _sp_shuf]), _y)),
         ]
-    mo.md("| Description | Score, real area | Score, shuffled area |\n|---|---|---|\n" +
+    mo.md("| Description | Score, real area | Score, shuffled area |\n|:---|:---|:---|\n" +
           "\n".join(f"| {_n} | {_a:.0%} | {_b:.0%} |" for _n, _a, _b in _rows))
     return
 
@@ -1055,23 +1060,23 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Part 5 · Your turn: find look-alikes (15 min, on your own)
+    ## Part 5 · Your turn: find look-alikes (⏱ 15 min, on your own)
 
-    A typical use of embeddings is similarity search: you point at one place, and the computer finds all places in the area
-    with the most similar description. No labels are needed. You now compare two ways to search:
+    A typical use of embeddings is similarity search. You point at one place, and the computer finds all places in the area
+    with the most similar description. No labels are needed. You now compare two ways to search.
 
-    * with engineered features: you choose which features count,
-    * with the embedding: the model decides.
+    * With engineered features, you choose which features count.
+    * With the embedding, the model decides.
 
-    How to use the tool below:
+    How to use the tool below
 
     * Choose a place with the two sliders (row and column). The small map shows where you are (red cross). The grid lines help you to find places.
     * Choose which engineered features the search may use, and how many look-alikes it should find.
-    * You get the found pixels on the map for both searches, their NDVI curves, and a small table:
-      how many of the found pixels have the same land cover as your place, and how far away they are.
+    * You get the found pixels on the map for both searches, their NDVI curves, and a small table
+      with the share of found pixels that have the same land cover as your place, and their distance from it.
       Pixels closer than 50 m to your place are left out, because they usually belong to the same field or roof.
 
-    Tasks
+    ✏️ Tasks
 
     5.1 Choose three places of different kinds (for example a forest, a meadow, a village, the river).
     For each place, write down the land cover and the numbers from the table for both searches.
@@ -1082,7 +1087,7 @@ def _(mo):
     5.3 Find one place where the embedding finds something surprising (another land cover, or curves that look different).
     Describe it and give a possible reason.
 
-    5.4 In two or three sentences: what did the embedding do better, and what did your engineered features do better?
+    5.4 In two or three sentences, what did the embedding do better, and what did your engineered features do better?
     """)
 
 
@@ -1186,7 +1191,7 @@ def _(
     _ref_class = WC_NAMES.get(int(_wc[_r0, _c0]), "?") if _wc is not None else "?"
     mo.vstack([
         mo.md(f"Your place: land cover map says {_ref_class}.\n\n"
-              "| Search with | Same land cover as your place | Median distance from your place |\n|---|---|---|\n" + "\n".join(_summary)),
+              "| Search with | Same land cover as your place | Median distance from your place |\n|:---|:---|:---|\n" + "\n".join(_summary)),
         show(_fig),
     ])
     return
@@ -1206,19 +1211,20 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Part 6 · Wrap-up (together, 5 min)
+    ## Part 6 · Wrap-up (⏱ 5 min, together)
 
     We discuss this together. Fill in a few keywords before, so you are ready.
     """)
 
 
 @app.cell(hide_code=True)
-def _(SAVED_ANSWERS, mo):
+def _(SAVED_ANSWERS, mo, save_answer):
     # Small table for keywords
     _rows = ["Who decides what matters?", "Does each number have a meaning?", "Can you explain a wrong result?",
              "Does it use the space around a pixel?", "When would you use it?"]
     _keys = [f"6: {_r} | {_c}" for _r in _rows for _c in ("engineered features", "embedding")]
-    synthesis_table = mo.ui.dictionary({_k: mo.ui.text(value=SAVED_ANSWERS.get(_k, ""), placeholder="keywords", full_width=True) for _k in _keys})
+    synthesis_table = mo.ui.dictionary({_k: mo.ui.text(value=SAVED_ANSWERS.get(_k, ""), placeholder="keywords", full_width=True,
+                                                       on_change=lambda v, k=_k: save_answer(k, v)) for _k in _keys})
     _grid = [mo.hstack([mo.md(" "), mo.md("Engineered features"), mo.md("Embedding")], widths=[1.3, 1, 1])]
     for _r in _rows:
         _grid.append(mo.hstack([mo.md(_r), synthesis_table[f"6: {_r} | engineered features"],
@@ -1230,41 +1236,22 @@ def _(SAVED_ANSWERS, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Outlook: the next session
+    ## Outlook · the next session
 
     Next time we stay with embeddings, but move from single pixels to whole maps and through time.
     You will group an area into map units without any labels, and compare the embeddings of two years (2018 and 2024)
     in the Lesachtal in Carinthia, where the storm Vaia threw large areas of forest in October 2018.
-    The guiding question: what does a change in the embedding tell us, and what not?
+    The guiding question is what a change in the embedding tells us, and what it does not.
 
-    Before you leave: download your answers with the button below (or with cell 3 of the Colab launcher).
+    Before you leave, download your answers with the button below (or with cell 3 of the Colab launcher).
     Colab forgets everything when the session ends.
     """)
 
 
 @app.cell(hide_code=True)
-def _(
-    ANSWERS_FILE,
-    SAVED_ANSWERS,
-    ans_1,
-    ans_2,
-    ans_3,
-    ans_4,
-    ans_5,
-    json,
-    mo,
-    synthesis_table,
-):
-    # Saves all your answers to my_answers.json and my_answers.md every time you change one, and offers a download
-    _all = dict(SAVED_ANSWERS)
-    for _box in (ans_1, ans_2, ans_3, ans_4, ans_5, synthesis_table):
-        _all.update(_box.value)
-    with open(ANSWERS_FILE, "w") as _f:
-        json.dump(_all, _f, indent=1, ensure_ascii=False)
-    _md = "# My answers\n\n" + "\n\n".join(f"{_k}: {_v}" for _k, _v in _all.items() if _v.strip()) + "\n"
-    with open("my_answers.md", "w", encoding="utf8") as _f:
-        _f.write(_md)
-    mo.download(data=_md.encode("utf8"), filename="my_answers.md", label="Download my answers")
+def _(answers_text, mo):
+    # Button to download all your answers as a text file
+    mo.download(data=lambda: answers_text().encode("utf8"), filename="my_answers.md", label="Download my answers")
     return
 
 
