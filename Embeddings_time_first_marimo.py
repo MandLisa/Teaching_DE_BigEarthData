@@ -34,14 +34,6 @@ def _(mo):
     You do not need to know anything about embeddings yet. We build it up step by step, and you try everything yourself.
     We use Sentinel-2 data of 2024 for a small area of about 3 × 3 km in the Salzach valley south of Salzburg, and embeddings from the model TESSERA.
 
-    After this hands-on you can
-
-    * describe the time series of a pixel with engineered features,
-    * explain what an embedding is and what its numbers (dimensions) are,
-    * explain why "close" in an embedding means a similar time series and not a neighbour on the ground,
-    * explain that in feature engineering the human decides what matters, while in an embedding the model decides,
-    * name what both of them ignore, namely the space around a pixel.
-
     | Part | What you do | ⏱ Time |
     |:---|:---|:---|
     | 1 | Engineered features: build your own feature space | 15 min |
@@ -50,16 +42,17 @@ def _(mo):
     | 4 | Your turn: find look-alikes (on your own) | 15 min |
     | 5 | Wrap-up together | 5 min |
 
-    Sections marked "optional" can be skipped if time is short.
-
     How to work with this notebook
 
-    * This is a marimo notebook. It computes all cells by itself when it opens. Loading the data takes about a minute.
-    * Menus and sliders are live. When you change one, every figure and number that depends on it updates automatically.
+    * This is a marimo notebook. Run the code cells one after another, from top to bottom.
+      Move the mouse over a cell and click ▶ on its right, or click into the cell and press Shift + Enter. Text cells do not need to be run.
+    * Menus and sliders appear when you run their cell. Then run the figure cell below them.
+      Once a cell has run, it stays live, so when you change a menu or a slider, every figure and number that depends on it updates automatically.
+    * If you skip a cell, marimo runs the missing cells above it for you.
     * Most code is hidden because it only draws plots. The first line of each code cell and the text above it say what happens.
       If you are curious, move the mouse over a cell and click the eye symbol to show the whole code.
     * A few short code cells are fully visible on purpose, so you can see how an embedding is used in Python.
-      You can change them and run them again with Shift + Enter.
+      You can also change them and run them again.
     * ✏️ marks a task, 💬 marks a question. Type your answers into the text boxes. They are saved automatically.
     * Work in pairs in Parts 1 to 3, and on your own in Part 4.
     """)
@@ -70,8 +63,8 @@ def _(mo):
     mo.md(r"""
     ## Setup
 
-    The two cells below load the Python packages and our helper functions, download the data file (if it is not there yet)
-    and prepare everything for the parts below. Wait until you see "Data loaded".
+    ▶ Run the two cells below. They load the Python packages and our helper functions, download the data file (if it is not there yet)
+    and prepare everything for the parts below. This takes about a minute. Wait until you see "Data loaded".
 
     The data file contains
 
@@ -574,8 +567,8 @@ def _(mo):
 
     ### 2.1 One pixel, 128 numbers
 
-    Choose a pixel in the menu. The short code cell below it takes the embedding of this pixel from the data and prints it.
-    It updates by itself when you choose another pixel.
+    Run the menu cell and the short code cell below it. The code cell takes the embedding of the chosen pixel from the data and prints it.
+    Once both have run, the code cell updates by itself when you choose another pixel.
     """)
 
 
