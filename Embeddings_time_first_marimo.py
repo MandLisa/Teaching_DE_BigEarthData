@@ -32,7 +32,6 @@ def _(mo):
     without being told which features matter. The result is called an embedding, a list of numbers for every pixel that the model chose itself.
 
     You do not need to know anything about embeddings yet. We build it up step by step, and you try everything yourself.
-    We use Sentinel-2 data of 2024 for a small area of about 3 × 3 km in the Salzach valley south of Salzburg, and embeddings from the model TESSERA.
 
     | Part | What you do | ⏱ Time |
     |:---|:---|:---|
@@ -53,7 +52,8 @@ def _(mo):
       If you are curious, move the mouse over a cell and click the eye symbol to show the whole code.
     * A few short code cells are fully visible on purpose, so you can see how an embedding is used in Python.
       You can also change them and run them again.
-    * ✏️ marks a task, 💬 marks a question. Type your answers into the text boxes. They are saved automatically.
+    * ✏️ marks a task, 💬 marks a question, and 👩‍💻 marks a block you work on by yourself.
+      Type your answers into the text boxes. They are saved automatically, and at the end you can download them as your workbook.
     * Work in pairs in Parts 1 to 3, and on your own in Part 4.
     """)
 
@@ -65,18 +65,14 @@ def _(mo):
 
     ▶ Run the two cells below. They load the Python packages and our helper functions, download the data file (if it is not there yet)
     and prepare everything for the parts below. This takes about a minute. Wait until you see "Data loaded".
-
-    The data file contains
-
-    * Sentinel-2 surface reflectance for 2024, with the two least cloudy days of every month and clouds masked,
-    * TESSERA embeddings, computed from exactly these Sentinel-2 data with the TESSERA model (University of Cambridge),
-    * ESA WorldCover, a land cover map with 10 m pixels. We use it as reference, but it is not perfect either.
     """)
 
 
 @app.cell(hide_code=True)
 def _():
     # Load the Python packages and our helper functions
+    import datetime
+    import html
     import io
     import json
     import logging
@@ -107,9 +103,10 @@ def _():
                 60: "Bare / sparse", 70: "Snow / ice", 80: "Water", 90: "Wetland", 95: "Mangroves", 100: "Moss / lichen"}
     WC_COLOURS = {10: "#006400", 20: "#FFBB22", 30: "#C9C93A", 40: "#F096FF", 50: "#FA0000",
                   60: "#B4B4B4", 70: "#A0A0F0", 80: "#0064C8", 90: "#0096A0", 95: "#00CF75", 100: "#FAE6A0"}
-    # the five example pixels: their name and the WorldCover class they are taken from
+    # the five example pixels, the WorldCover class they are taken from, and the letter they get in Part 1
     EXAMPLE_TYPES = {"Forest": 10, "Meadow": 30, "Field": 40, "Built-up": 50, "Water": 80}
     PIXEL_COLOURS = {"Forest": "#1B7837", "Meadow": "#A6A61E", "Field": "#C051C9", "Built-up": "#D7301F", "Water": "#2166AC"}
+    LETTERS = {"A": "Field", "B": "Water", "C": "Forest", "D": "Built-up", "E": "Meadow"}
 
     DATA_FILE = "aoi_salzburg_anif_2024.npz"
     DATA_URL = "https://github.com/MandLisa/Teaching_DE_BigEarthData/releases/download/data-v1/aoi_salzburg_anif_2024.npz"
@@ -182,13 +179,16 @@ def _():
         return balanced_accuracy_score(y, pred)
 
 
-    # Your answers are saved in this file every time you change one, and loaded again when you reopen the notebook.
+    # ---- Your answers --------------------------------------------------------------------------------
+    # They are saved every time you change one (my_answers.json, my_answers.md, my_workbook.html)
+    # and loaded again when you reopen the notebook.
     ANSWERS_FILE = "my_answers.json"
     try:
         with open(ANSWERS_FILE) as _f:
             SAVED_ANSWERS = json.load(_f)
     except (OSError, ValueError):
         SAVED_ANSWERS = {}
+    WORKBOOK = {}   # all questions and answer tables, in the order they appear in the notebook
 
 
     def answers_text():
@@ -196,25 +196,55 @@ def _():
         return "# My answers\n\n" + "\n\n".join(f"{_k} = {_v}" for _k, _v in SAVED_ANSWERS.items() if _v.strip()) + "\n"
 
 
+    def workbook_html():
+        """All questions, tables and answers as one HTML page (your filled-in workbook)."""
+        _e = html.escape
+        _parts = []
+        for _key, _item in WORKBOOK.items():
+            if _item["kind"] == "question":
+                _a = SAVED_ANSWERS.get(_key, "").strip()
+                _parts.append(f"<h3>💬 {_e(_key)} · {_e(_item['label'])}</h3>"
+                              f"<p class='a'>{_e(_a).replace(chr(10), '<br>') if _a else '<span class=empty>no answer</span>'}</p>")
+            else:
+                _head = "".join(f"<th>{_e(_c)}</th>" for _c in [_item["corner"]] + _item["cols"])
+                _body = "".join("<tr><td>" + _e(_r) + "</td>" +
+                                "".join(f"<td>{_e(SAVED_ANSWERS.get(f'{_key} | {_r} | {_c}', ''))}</td>" for _c in _item["cols"]) +
+                                "</tr>" for _r in _item["rows"])
+                _parts.append(f"<h3>✏️ {_e(_key)} · {_e(_item['label'])}</h3><table><tr>{_head}</tr>{_body}</table>")
+        _style = ("body{font-family:'Segoe UI',Arial,sans-serif;max-width:900px;margin:40px auto;color:#222;line-height:1.5}"
+                  "h1{font-size:24px}h3{font-size:16px;margin-top:28px}.a{background:#F4F6F8;padding:10px 14px;border-radius:6px}"
+                  ".empty{color:#999}table{border-collapse:collapse;width:100%}td,th{border:1px solid #CCC;padding:6px 8px;text-align:left}"
+                  "th{background:#EEF1F4}")
+        return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>My workbook</title><style>{_style}</style></head><body>"
+                f"<h1>My workbook · Engineered features vs. learned embeddings</h1>"
+                f"<p>Digital Earth: Big Earth Data Concepts · Time vs space · saved {datetime.date.today():%d %B %Y}</p>"
+                + "".join(_parts) + "</body></html>")
+
+
     def save_answer(key, value):
-        """Save one answer to my_answers.json and my_answers.md (called every time you change an answer)."""
+        """Save one answer (called every time you change an answer)."""
         SAVED_ANSWERS[key] = value
         with open(ANSWERS_FILE, "w") as _f:
             json.dump(SAVED_ANSWERS, _f, indent=1, ensure_ascii=False)
         with open("my_answers.md", "w", encoding="utf8") as _f:
             _f.write(answers_text())
+        with open("my_workbook.html", "w", encoding="utf8") as _f:
+            _f.write(workbook_html())
 
 
     def answers(*questions, rows=3):
         """Text boxes for your answers. questions: ("Q1", "label"), ..."""
+        for key, label in questions:
+            WORKBOOK[key] = dict(kind="question", label=label)
         return mo.ui.dictionary({key: mo.ui.text_area(value=SAVED_ANSWERS.get(key, ""), label=f"💬 {key} · {label}",
                                                       placeholder="your answer", rows=rows, full_width=True,
                                                       on_change=lambda v, key=key: save_answer(key, v))
                                  for key, label in questions})
 
 
-    def answer_grid(prefix, rows, cols):
+    def answer_grid(prefix, rows, cols, label="", corner=""):
         """A small table of text boxes to fill in. Returns the boxes (they must be stored in a variable)."""
+        WORKBOOK[prefix] = dict(kind="table", label=label, rows=rows, cols=cols, corner=corner)
         return mo.ui.dictionary({f"{prefix} | {r} | {c}": mo.ui.text(value=SAVED_ANSWERS.get(f"{prefix} | {r} | {c}", ""),
                                                                     full_width=True,
                                                                     on_change=lambda v, k=f"{prefix} | {r} | {c}": save_answer(k, v))
@@ -232,12 +262,14 @@ def _():
         DATA_FILE,
         DATA_URL,
         EXAMPLE_TYPES,
+        LETTERS,
         MONTH_TICKS,
         PCA,
         PIXEL_COLOURS,
         SAVED_ANSWERS,
         WC_COLOURS,
         WC_NAMES,
+        WORKBOOK,
         answer_grid,
         answers,
         answers_text,
@@ -256,6 +288,7 @@ def _():
         unit,
         urllib,
         warnings,
+        workbook_html,
     )
 
 
@@ -359,7 +392,7 @@ def _(
     sample = _make_sample()
     feature_table = lambda names: np.column_stack([sample["features"][k] for k in names])
 
-    mo.md(f"Data loaded: {aoi['H']} × {aoi['W']} pixels of 10 m, {len(aoi['dates'])} Sentinel-2 days in {aoi['year']}.")
+    mo.md(f"Data loaded: an area of about 3 km × 3 km with 10 m pixels and {len(aoi['dates'])} Sentinel-2 days in {aoi['year']}.")
     return (
         FEATURE_NAMES,
         PIXELS,
@@ -377,27 +410,81 @@ def _(
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Part 1 · Engineered features (⏱ 15 min)
+    ## The data
 
-    Every pixel has a time series. Below you see the NDVI of five pixels with different land cover on every cloud-free day of 2024.
-    Each curve is the NDVI time series of one pixel. This is exactly what a "time first" analysis works with,
-    one pixel and its values through time, but nothing around it.
+    We work with three datasets for a small area in the Salzach valley south of Salzburg (Anif, about 3 km × 3 km, 10 m pixels).
 
-    Take a minute and compare the curves. Forests stay green for a long time and change slowly.
-    Meadows are cut several times, so their NDVI drops and recovers. Fields have one sharp peak (growing, then harvest).
-    Water stays around or below zero, and roofs and roads stay low all year. In winter, snow also pushes the NDVI down to about zero.
+    | Dataset | What it is | What we use it for |
+    |:---|:---|:---|
+    | Sentinel-2, 2024 | surface reflectance in 10 spectral bands from visible light to shortwave infrared. We use the two least cloudy days of every month (24 days), clouds are masked. | time series, indices and engineered features |
+    | TESSERA embeddings, 2024 | 128 numbers per pixel, computed with the model TESSERA (v2 nano, Sentinel-2 only) from the Sentinel-2 observations of 2024 | the learned description of each pixel |
+    | ESA WorldCover | a global land cover map with 10 m pixels (2021) | reference labels, to check how well a description separates land cover types. It is not perfect either. |
+
+    ▶ Run the cell below to see the area, the land cover map and how many pixels were cloud-free on each of the 24 days.
+    Even the least cloudy days of a month can be completely cloudy, which is common in the Alps. So every pixel has gaps in its time series,
+    and the features and the embedding are computed only from the cloud-free days.
     """)
 
 
 @app.cell(hide_code=True)
-def _(MONTH_TICKS, PIXELS, PIXEL_COLOURS, aoi, ndvi_series, plt, show):
-    # The NDVI time series of the five example pixels
+def _(WC_COLOURS, WC_NAMES, aoi, np, plt, show, true_colour):
+    # A first look at the data: Sentinel-2, the land cover map, and the cloud-free share of each day
+    from matplotlib.colors import ListedColormap
+    from matplotlib.patches import Patch
+
+    _wc = aoi["worldcover"]
+    _codes = [int(_c) for _c in np.unique(_wc) if int(_c) in WC_NAMES]
+    _idx = np.zeros(_wc.shape, int)
+    for _i, _c in enumerate(_codes):
+        _idx[_wc == _c] = _i
+    _fig = plt.figure(figsize=(15, 5.2))
+    _gs = _fig.add_gridspec(1, 3, width_ratios=[1, 1, 1.3])
+    _a0, _a1, _a2 = _fig.add_subplot(_gs[0]), _fig.add_subplot(_gs[1]), _fig.add_subplot(_gs[2])
+    _a0.imshow(true_colour(aoi), interpolation="nearest")
+    _a0.set_title("Sentinel-2, true colour (median 2024)")
+    _a0.axis("off")
+    _a1.imshow(_idx, cmap=ListedColormap([WC_COLOURS[_c] for _c in _codes]), vmin=0, vmax=len(_codes) - 1, interpolation="nearest")
+    _a1.set_title("ESA WorldCover land cover")
+    _a1.axis("off")
+    _a1.legend(handles=[Patch(color=WC_COLOURS[_c], label=WC_NAMES[_c]) for _c in _codes],
+               loc="upper center", bbox_to_anchor=(0.5, -0.02), ncol=3, frameon=False, fontsize=9)
+    _clear = aoi["masks"].astype(bool).mean(axis=(1, 2)) * 100
+    _a2.bar(range(len(_clear)), _clear, color="#4C72B0")
+    _a2.set_xticks(range(len(_clear)), [_d[5:] for _d in aoi["dates"]], rotation=90, fontsize=8)
+    _a2.set(ylabel="cloud-free pixels (%)", ylim=(0, 100), title="The 24 Sentinel-2 days of 2024")
+    _fig.tight_layout()
+    show(_fig, photo=True)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ## Part 1 · Engineered features (⏱ 15 min)
+
+    ### 1.1 Read the curves (👩‍💻 3 min)
+
+    Every pixel has a time series. Below you see the NDVI of five pixels, A to E, on every cloud-free day of 2024.
+    Each curve is the NDVI time series of one pixel. This is exactly what a "time first" analysis works with,
+    one pixel and its values through time, but nothing around it.
+
+    ✏️ Task 1.1 · Guess the land cover of each pixel and choose it in the menus. Then flip the switch to see the answers.
+
+    Some reading tips. Forests stay green for a long time and change slowly. Meadows are cut several times, so their NDVI drops and recovers.
+    Fields have a sharp peak (growing, then harvest). Water stays around or below zero, and roofs and roads stay low all year.
+    In winter, snow also pushes the NDVI down to about zero.
+    """)
+
+
+@app.cell(hide_code=True)
+def _(LETTERS, MONTH_TICKS, PIXELS, aoi, ndvi_series, plt, show):
+    # The NDVI time series of the five example pixels A to E
     _fig, _axes = plt.subplots(1, 5, figsize=(15, 3.4), sharey=True)
-    for _ax, (_name, (_r, _c)) in zip(_axes, PIXELS.items()):
+    for _ax, (_letter, _name) in zip(_axes, LETTERS.items()):
+        _r, _c = PIXELS[_name]
         _doy, _nd = ndvi_series(aoi, _r, _c)
         _ax.axhline(0, color="#DDDDDD", lw=0.8)
-        _ax.plot(_doy, _nd, "o-", color=PIXEL_COLOURS[_name], ms=4, lw=1.5)
-        _ax.set_title(_name)
+        _ax.plot(_doy, _nd, "o-", color="#0B3D61", ms=4, lw=1.5)
+        _ax.set_title(f"Pixel {_letter}")
         _ax.set_ylim(-0.6, 1.0)
         _ax.set_xticks(*MONTH_TICKS)
     _axes[0].set_ylabel("NDVI")
@@ -406,12 +493,47 @@ def _(MONTH_TICKS, PIXELS, PIXEL_COLOURS, aoi, ndvi_series, plt, show):
 
 
 @app.cell(hide_code=True)
+def _(LETTERS, SAVED_ANSWERS, WORKBOOK, mo, save_answer):
+    # Menus for your guesses and the switch that shows the answers
+    _opts = ["?", "Forest", "Meadow", "Field", "Built-up", "Water"]
+    WORKBOOK["1.1"] = dict(kind="table", label="Your guesses", rows=[f"Pixel {_l}" for _l in LETTERS],
+                           cols=["your guess"], corner="")
+    guesses = mo.ui.dictionary({
+        _l: mo.ui.dropdown(_opts, value=SAVED_ANSWERS.get(f"1.1 | Pixel {_l} | your guess", "?") or "?", label=f"Pixel {_l}",
+                           on_change=lambda v, _l=_l: save_answer(f"1.1 | Pixel {_l} | your guess", v))
+        for _l in LETTERS})
+    reveal = mo.ui.switch(label="Show the answers")
+    mo.vstack([mo.hstack(list(guesses.values()), justify="start", wrap=True), reveal])
+    return guesses, reveal
+
+
+@app.cell(hide_code=True)
+def _(LETTERS, PIXELS, aoi, guesses, mo, plt, reveal, show, true_colour):
+    # The answers, with the position of the pixels on the map
+    mo.stop(not reveal.value, mo.md("Make your guesses, then flip the switch."))
+    _fig, _ax = plt.subplots(figsize=(5.5, 5.5))
+    _ax.imshow(true_colour(aoi), interpolation="nearest")
+    for _letter, _name in LETTERS.items():
+        _r, _c = PIXELS[_name]
+        _ax.scatter([_c], [_r], s=170, facecolors="none", edgecolors="yellow", linewidths=2.2)
+        _ax.text(_c + 5, _r - 5, _letter, color="yellow", fontsize=15, fontweight="bold")
+    _ax.axis("off")
+    _rows = [f"| {_l} | {guesses.value[_l]} | {_n} |" for _l, _n in LETTERS.items()]
+    _correct = sum(guesses.value[_l] == _n for _l, _n in LETTERS.items())
+    mo.hstack([show(_fig, photo=True),
+               mo.md("\n".join(["| Pixel | Your guess | Answer |", "|:---|:---|:---|"] + _rows) +
+                     f"\n\n{_correct} of 5 correct. From now on, the pixels are called by their land cover.")],
+              justify="start", align="center")
+
+
+@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 1.1 Describing a time series with a few numbers
+    ### 1.2 Describing a time series with features
 
-    Reading curves by eye does not work for millions of pixels. The classic way is to describe the NDVI time series of each pixel
-    (one curve in the plot above) with a few numbers that you design yourself. Each number has a name and a clear meaning.
+    Reading curves by eye does not work for millions of pixels. The classic way is to summarise the time series of each pixel,
+    of single bands or of spectral indices, with a few values that you design yourself. Each value is a feature,
+    for example the median NDVI of the year or the date of the highest NDVI. Each feature has a name and a clear meaning.
     We call them engineered features.
 
     /// admonition | Note
@@ -421,31 +543,44 @@ def _(mo):
     Everything you did not think of is not in the description.
     ///
 
-    The notebook has computed eight such features for every pixel of the area.
+    The notebook has computed eight such features for every pixel of the area. NDVI, NDWI and NDBI are normalised differences
+    of two bands, so they all range from -1 to 1.
 
-    | Feature | What it measures |
-    |:---|:---|
-    | NDVI 10th / 50th (median) / 90th percentile | how green the pixel is on its "bad", typical and "good" days |
-    | NDVI amplitude (p90 - p10) | how much the greenness changes over the year |
-    | NDVI variability (std) | how restless the curve is (mowing, harvest, snow) |
-    | NDVI summer mean (Jun-Aug) | greenness in high summer |
-    | NDWI median | green vs. near infrared, high for water |
-    | NDBI median | shortwave infrared vs. near infrared, high for roofs, roads and bare soil |
+    | Feature | Formula / band | What it measures |
+    |:---|:---|:---|
+    | NDVI 10th / 50th (median) / 90th percentile | NDVI = (NIR - red) / (NIR + red) | how green the pixel is on its "bad", typical and "good" days |
+    | NDVI amplitude | 90th - 10th percentile | how much the greenness changes over the year |
+    | NDVI variability | standard deviation | how restless the curve is (mowing, harvest, snow) |
+    | NDVI summer mean | mean of June to August | greenness in high summer |
+    | NDWI median (Normalised Difference Water Index) | (green - NIR) / (green + NIR) | high for open water |
+    | NDBI median (Normalised Difference Built-up Index) | (SWIR - NIR) / (SWIR + NIR) | high for roofs, roads and bare soil, which reflect more shortwave than near infrared |
+    """)
 
-    ### 1.2 Your feature space (✏️ 5 min on your own)
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 1.3 Your feature space
 
     Features span a feature space, in which every feature is one axis and every pixel is one point.
     With two features this is a flat plot. With three features it would be a cube, and with eight features an 8-dimensional space.
     We cannot draw that any more, but a computer can work with it just as well.
     Below you see the space of two features with about 4,000 random pixels, coloured by the land cover map.
 
-    How well do your two features separate the land cover types? We test it with a simple classifier, k nearest neighbours.
-    To classify a pixel, it looks for the 5 pixels that are closest to it in the feature space and takes their most common land cover.
-    We test it fairly. The pixels are split into five groups, the classifier learns from four groups and is tested on the fifth,
-    and this is repeated until every group was tested once. The result is the accuracy, the share of correctly classified pixels,
-    averaged over the land cover types so that rare types count as much as common ones (balanced accuracy, 100 % = always right).
+    /// admonition | How we measure how well features separate the land cover types
+        type: info
 
-    ✏️ Task 1.2 · Try at least four pairs of features and fill in the table below the plot. Look for the best pair.
+    We use a simple classifier, k nearest neighbours (k = 5). To classify a pixel, it looks for the 5 pixels that are closest to it
+    in the feature space and takes their most common land cover.
+    The labels come from the WorldCover map. We test the classifier on pixels it has not learned from. The 4,000 pixels are split into
+    five groups, the classifier learns from four groups and is tested on the fifth, and this is repeated five times (5-fold cross-validation).
+    The result is the accuracy, the share of correctly classified pixels, averaged over the land cover types so that rare types
+    count as much as common ones (balanced accuracy, 100 % = always right). We use this classifier for all accuracies in this notebook.
+    ///
+
+    #### 👩‍💻 Your turn (5 min)
+
+    ✏️ Task 1.3 · Try at least four pairs of features and fill in the table below the plot. Look for the best pair.
     """)
 
 
@@ -485,7 +620,9 @@ def _(
     _ax.legend(fontsize=9, frameon=False, loc="best")
     _fig.tight_layout()
     acc_two = knn_accuracy(feature_table([metric_x.value, metric_y.value]), sample["label"])
-    mo.vstack([show(_fig), mo.md(f"Accuracy with these two features: {acc_two:.0%}")])
+    mo.vstack([show(_fig), mo.md(
+        f"Accuracy with these two features: {acc_two:.0%} "
+        "(k nearest neighbours, 5-fold cross-validation on the 4,000 pixels, labels from WorldCover)")])
     return (acc_two,)
 
 
@@ -494,30 +631,30 @@ def _(answer_grid, grid_layout, mo):
     # Table for your feature pairs
     _rows = ["Pair 1", "Pair 2", "Pair 3", "Pair 4"]
     _cols = ["x axis", "y axis", "accuracy", "separates well / overlaps"]
-    grid_pairs = answer_grid("1.2", _rows, _cols)
-    mo.vstack([mo.md("✏️ Your feature pairs"), grid_layout(grid_pairs, "1.2", _rows, _cols)])
+    grid_pairs = answer_grid("Table 1.3", _rows, _cols, label="Your feature pairs")
+    mo.vstack([mo.md("✏️ Your feature pairs"), grid_layout(grid_pairs, "Table 1.3", _rows, _cols)])
     return (grid_pairs,)
 
 
 @app.cell(hide_code=True)
 def _(answers, mo):
     # Text box for your answer
-    ans_12 = answers(("1.2", "Your best pair probably uses two different kinds of information. Why does a pair of very similar features "
+    ans_13 = answers(("1.3", "Your best pair probably uses two different kinds of information. Why does a pair of very similar features "
                              "(for example NDVI median and NDVI summer mean) help less?"))
-    mo.vstack(list(ans_12.values()))
-    return (ans_12,)
+    mo.vstack(list(ans_13.values()))
+    return (ans_13,)
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 1.3 All eight features together
+    ### 1.4 All eight features together
 
     Similar features add little, because the points then lie on a diagonal line and the second axis brings hardly any new information.
-    Features from other bands open new directions. All NDVI features use only red and near infrared, while NDWI and NDBI
-    bring in the green and the shortwave infrared band, and that helps with water and built-up areas.
+    Features from other bands bring new information. All NDVI features use only red and near infrared, while NDWI and NDBI
+    also use the green and the shortwave infrared band, and that helps with water and built-up areas.
 
-    The cell below gives the same classifier all eight features at once.
+    The cell below gives the same k-nearest-neighbour classifier all eight features at once.
     """)
 
 
@@ -537,9 +674,9 @@ def _(FEATURE_NAMES, acc_two, feature_table, knn_accuracy, mo, sample):
 @app.cell(hide_code=True)
 def _(answers, mo):
     # Text box for your answer
-    ans_13 = answers(("1.3", "Which land cover types are probably still hard to separate, even with all eight features? Which feature would you add?"))
-    mo.vstack(list(ans_13.values()))
-    return (ans_13,)
+    ans_14 = answers(("1.4", "Which land cover types are probably still hard to separate, even with all eight features? Which feature would you add?"))
+    mo.vstack(list(ans_14.values()))
+    return (ans_14,)
 
 
 @app.cell(hide_code=True)
@@ -552,8 +689,8 @@ def _(mo):
     An embedding is a list of numbers that describes something, here the year of one pixel.
     The model TESSERA was trained on millions of Sentinel-1 and Sentinel-2 time series from all over the world.
     It takes all bands and all cloud-free days of a pixel and turns them into a list of 128 numbers.
-    Each of these numbers is called a dimension of the embedding. TESSERA can use both satellites, but our embeddings were computed from Sentinel-2 only,
-    so they use exactly the same data as your engineered features.
+    Each of these numbers is called a dimension of the embedding. The version we use (TESSERA v2 nano) works with Sentinel-2 only,
+    and our embeddings were computed from the Sentinel-2 observations of 2024.
 
     Nobody told the model which numbers to compute. During training it learned to give the same pixel the same numbers,
     no matter on which days the satellite happened to see it. To do that, it had to find out by itself what is typical for the year of a pixel.
@@ -603,7 +740,7 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(PIXEL_NAMES, mo):
     # Menus for one pixel and a second one to compare
-    pix_a = mo.ui.dropdown(PIXEL_NAMES, value="Forest", label="pixel")
+    pix_a = mo.ui.dropdown(PIXEL_NAMES, value="Field", label="pixel")
     pix_b = mo.ui.dropdown(["none"] + PIXEL_NAMES, value="Meadow", label="compare with")
     mo.hstack([pix_a, pix_b], justify="start")
     return pix_a, pix_b
@@ -654,15 +791,16 @@ def _(
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    How to read this figure
+    How to read this figure (with Field and Meadow selected)
 
-    * Left, the NDVI time series. You can see and explain the difference, for example "the forest stays green longer than the meadow".
-    * Middle, the eight engineered features. All of them are indices between -1 and 1. Every bar has a name,
-      so you can say why two pixels differ, for example "the water pixel has a negative NDVI median and a high NDWI".
-    * Right, the 128 embedding numbers. You see where the two lines differ, but no dimension has a name,
-      so you cannot say what the difference means. Pay attention to the size of the differences, not to single wiggles.
+    * Left, the NDVI time series. You can see and explain the difference. The field has a bare phase in April and May,
+      when it was ploughed and sown, and a second peak in summer. The meadow stays green almost all year.
+    * Middle, the eight engineered features. Each bar is one feature with a known meaning, so you can name the reason why two pixels differ.
+      Here the field has a much lower NDVI 10th percentile (its bare phase) and a larger NDVI amplitude (its strong change over the year).
+    * Right, the 128 embedding numbers. You can see where the two lines differ, but no dimension has a meaning,
+      so you cannot say why they differ. Pay attention to how far apart the two lines are over all dimensions, not to single peaks.
 
-    ✏️ Task 2.1 · Compare a similar pair (for example Meadow and Field) and a very different pair (for example Forest and Water).
+    ✏️ Task 2.1 · Now compare a very different pair (for example Forest and Water) and a similar pair (for example Forest and Meadow).
     In which description can you explain the difference, in which can you only see it?
     """)
 
@@ -678,7 +816,7 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 2.2 Proximity · how close are two embeddings? (✏️ 7 min on your own)
+    ### 2.2 Proximity · how close are two embeddings?
 
     Another way to show embeddings is a barcode, with one row per pixel and one small box per dimension.
     Red means a high value, blue a low value.
@@ -763,7 +901,9 @@ def _(PIXEL_EMB, PIXEL_NAMES, np, plt, show, unit):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ✏️ Task 2.2 · Use the barcodes, the code cell and the table.
+    #### 👩‍💻 Your turn (7 min)
+
+    ✏️ Task 2.2 · Use the barcodes, the code cell and the table above.
 
     * (a) Which two pixels are most similar, which two are least similar? Does this match their NDVI time series from Part 1?
     * (b) Look at the barcodes. Is there a single dimension that tells you "this is forest" or "this is water"?
@@ -784,17 +924,23 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 2.3 The embedding space · close in the embedding, but far on the ground? (✏️ 8 min on your own)
+    ### 2.3 The embedding space · close in the embedding, but far on the ground?
 
     Just like your features spanned a feature space in Part 1, the 128 numbers span an embedding space with 128 axes.
-    Every pixel is one point in it. We cannot draw 128 axes, so the left plot shows the two directions in which the pixels differ most
+    Every pixel is one point in it. We cannot draw 128 axes, so the left plot below shows the two directions in which the pixels differ most
     (the first two principal components of a PCA). The right plot shows the same pixels on the map.
 
-    The key idea is that pixels with a similar year end up close to each other in the embedding space, no matter where they are on the ground.
+    The key idea is that pixels whose surface develops in a similar way through the year end up close to each other in the embedding space,
+    no matter where they are on the ground. Similar means the same seasonal pattern in the reflectance,
+    for example the same green-up in spring, the same mowing dates or the same harvest.
     Two meadows 3 km apart can be neighbours in the embedding space, while a meadow and the roof right next to it are far apart.
 
     The orange circles mark the pixels that are closest to your chosen pixel in the embedding space (highest cosine similarity
     in all 128 dimensions). The text below the figure tells you how far away they are on the ground and how many have the same land cover.
+
+    #### 👩‍💻 Your turn (8 min)
+
+    ✏️ Task 2.3 · Choose each of the five pixels in turn, fill in the table below the figure and answer the question.
     """)
 
 
@@ -842,7 +988,7 @@ def _(
         _axes[0].scatter([], [], s=30, color=WC_COLOURS[_c], label=WC_NAMES[_c])
     _axes[0].legend(fontsize=9, frameon=False, loc="best")
     _axes[0].set(xlabel="principal component 1", ylabel="principal component 2", title="Embedding space")
-    _axes[1].imshow(true_colour(aoi))
+    _axes[1].imshow(true_colour(aoi), interpolation="nearest")
     _axes[1].scatter(sample["cols"], sample["rows"], s=5, alpha=0.5, c=_cols)
     _axes[1].scatter(sample["cols"][_close], sample["rows"][_close], s=45, facecolors="none", edgecolors="#E08214", linewidths=1.6)
     _axes[1].scatter([_c0], [_r0], s=220, marker="x", c="black", linewidths=3)
@@ -860,18 +1006,11 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ✏️ Task 2.3 · Go through all five pixels and fill in the table. Then answer the question below.
-    """)
-
-
-@app.cell(hide_code=True)
 def _(PIXEL_NAMES, answer_grid, grid_layout, mo):
     # Table for the five pixels
     _cols = ["median distance (m)", "same land cover (%)", "where on the map? (keywords)"]
-    grid_space = answer_grid("2.3", PIXEL_NAMES, _cols)
-    mo.vstack([mo.md("✏️ Your table"), grid_layout(grid_space, "2.3", PIXEL_NAMES, _cols)])
+    grid_space = answer_grid("Table 2.3", PIXEL_NAMES, _cols, label="Closest pixels in the embedding space")
+    mo.vstack([mo.md("✏️ Your table"), grid_layout(grid_space, "Table 2.3", PIXEL_NAMES, _cols)])
     return (grid_space,)
 
 
@@ -887,13 +1026,15 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 2.4 The embedding as a map (✏️ 8 min on your own)
+    ### 2.4 The embedding as a map
 
     An embedding can also be shown as a map. Below you see three pictures of the same area. Go through them from left to right.
 
     * Sentinel-2 in true colour. You can recognise many surfaces by colour, shape and context.
-    * Engineered features as RGB, with red = NDBI (built-up), green = NDVI 90th percentile (vegetation) and blue = NDWI (water).
-      You know what each colour means, because you chose the indices.
+    * Engineered features as RGB, with red = NDVI amplitude (change over the year), green = NDVI 90th percentile (vegetation)
+      and blue = NDWI (water). You know what each colour means, because you chose the features.
+      Yellow (red + green) is vegetation with a strong change over the year, green is vegetation that stays green,
+      blue is water, and dark pixels have neither vegetation nor water.
     * Embedding as RGB. A PCA finds the three directions in which the 128 numbers differ most, and we show them as red, green and blue.
       Same colour means similar embedding. The colours themselves mean nothing, another area would get completely different colours.
     """)
@@ -911,19 +1052,21 @@ def _(PCA, aoi, features_img, np, plt, show, true_colour):
         _lo, _hi = np.percentile(_pc[:, _b], [2, 98])
         emb_rgb[..., _b][_v] = np.clip((_pc[:, _b] - _lo) / (_hi - _lo), 0, 1)
 
-    _eng_rgb = np.full(_v.shape + (3,), 0.5, np.float32)
-    for _b, _k in enumerate(["NDBI median (built-up index)", "NDVI 90th percentile", "NDWI median (water index)"]):
+    # fixed display ranges, so that water is clearly blue and built-up areas are dark
+    _eng_rgb = np.zeros(_v.shape + (3,), np.float32)
+    for _b, (_k, _lo, _hi) in enumerate([("NDVI amplitude (p90 - p10)", 0.05, 0.6),
+                                         ("NDVI 90th percentile", 0.1, 0.8),
+                                         ("NDWI median (water index)", -0.05, 0.2)]):
         _f = features_img[_k]
         _ok = np.isfinite(_f)
-        _lo, _hi = np.percentile(_f[_ok], [2, 98])
         _eng_rgb[..., _b][_ok] = np.clip((_f[_ok] - _lo) / (_hi - _lo), 0, 1)
 
     _fig, _axes = plt.subplots(1, 3, figsize=(15, 5.4))
     for _ax, _img, _title in zip(_axes, [true_colour(aoi), _eng_rgb, emb_rgb],
-                                 ["Sentinel-2, true colour", "Engineered: R = NDBI, G = NDVI p90, B = NDWI",
+                                 ["Sentinel-2, true colour", "Engineered: R = NDVI amplitude, G = NDVI p90, B = NDWI",
                                   "Embedding: 3 principal components as RGB"]):
         _ax.imshow(_img, interpolation="nearest")
-        _ax.set_title(_title)
+        _ax.set_title(_title, fontsize=11)
         _ax.axis("off")
     _fig.tight_layout()
     show(_fig, photo=True)
@@ -933,10 +1076,13 @@ def _(PCA, aoi, features_img, np, plt, show, true_colour):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    #### 👩‍💻 Your turn (8 min)
+
     ✏️ Task 2.4
 
     * (a) Sentinel-2 · Name three surfaces you can recognise. What helps you, colour, shape or context?
-    * (b) Engineered RGB · What is a red, a green and a blue pixel? Where does the picture show something that the true colour image does not?
+    * (b) Engineered RGB · Where are the yellow, green, blue and dark pixels? Which land cover do they show?
+      What does the picture show that the true colour image does not?
     * (c) Embedding RGB · Find two places far apart with the same colour. Do they have the same land cover in the Sentinel-2 image?
       What can you say from an embedding colour, and what not?
     """)
@@ -946,7 +1092,7 @@ def _(mo):
 def _(answers, mo):
     # Text boxes for your answers
     ans_24 = answers(("2.4a", "Three surfaces in Sentinel-2 and what helps you"),
-                     ("2.4b", "Red, green and blue in the engineered RGB"),
+                     ("2.4b", "Yellow, green, blue and dark in the engineered RGB"),
                      ("2.4c", "Same colour in the embedding RGB, and what it tells you"))
     mo.vstack(list(ans_24.values()))
     return (ans_24,)
@@ -996,7 +1142,7 @@ def _(mo):
     mo.md(r"""
     ### 2.5 Which description helps the classifier more?
 
-    Now we use the classifier from Part 1.2 again (k nearest neighbours, tested with five groups, balanced accuracy).
+    Now we use the classifier from 1.3 again (k nearest neighbours, 5-fold cross-validation, balanced accuracy).
     It gets the same pixels and the same labels. Only the description of the pixels changes.
     To compare with the same number of values, the third row squeezes the 128 embedding numbers into 8 with a PCA.
     """)
@@ -1024,8 +1170,11 @@ def _(mo):
     mo.md(r"""
     The embedding is a bit better than your eight features, but not by much. Embeddings are not a miracle solution.
     In our small area the land cover types differ mainly in how green they are and when, and a few good indices already capture most of that.
-    The advantage of the embedding is that nobody had to design it, and that the same 128 numbers can serve many different tasks.
-    The disadvantage is that you cannot say what they mean.
+
+    Embeddings become more useful when you have only few labels (similar pixels are already close, so a handful of examples can be enough),
+    when the same description should serve many tasks or large areas without designing new features each time,
+    or when several sensors such as Sentinel-1 and Sentinel-2 should be combined. They are less useful when a simple index already answers
+    the question, when you need to explain a result, or when your area or period differs strongly from the data the model was trained on.
 
     Keep in mind that training and test pixels come from the same small area and are often neighbours.
     All accuracies would be lower in a new region.
@@ -1033,8 +1182,9 @@ def _(mo):
     /// admonition | Key message
         type: info
 
-    No model can encode information that is not in its input data. TESSERA saw exactly the same Sentinel-2 pixels as your features.
-    It can find patterns in these data that you did not think of, but it cannot add what the satellite never measured.
+    No model can encode information that is not in its input data. An embedding can reorganise and compress what the satellite measured,
+    and it can find patterns you did not think of. It cannot add information that was never observed,
+    for example what happened while a pixel was hidden by clouds.
     ///
     """)
 
@@ -1089,13 +1239,44 @@ def _(mo):
     mo.md(r"""
     ### 3.2 Optional · does space carry information?
 
-    We add two simple spatial features, computed from a window of 5 × 5 pixels (50 m × 50 m) around each pixel.
+    The idea is simple. If the neighbourhood of a pixel tells us something about the pixel, a classifier should be able to guess
+    its land cover from the neighbourhood alone. And if we shuffle the pixels, this should no longer work.
 
-    * Neighbourhood greenness is the mean NDVI median of the 25 pixels in the window. Is the pixel surrounded by green or by grey?
-    * Neighbourhood texture is how much the NDVI median varies within the window. A village is a patchwork, a forest or a lake is smooth.
+    We describe the neighbourhood with two spatial features, computed in a window of 5 × 5 pixels (50 m × 50 m) around each pixel.
 
-    Then we compute the accuracy for the real area and for the shuffled area, where the window contains random neighbours.
+    * Neighbourhood greenness is the mean of the NDVI median over the 25 pixels in the window. Is the pixel surrounded by green or by grey?
+    * Neighbourhood variability is the standard deviation of the NDVI median in the window. This is the simplest form of a texture measure.
+      A village is a patchwork and varies a lot, a forest or a lake is smooth. More advanced texture measures (for example from a
+      grey-level co-occurrence matrix, GLCM) also describe patterns and directions.
+
+    ▶ The first cell below shows the two spatial features as maps. The second computes the accuracies, with the same k-nearest-neighbour
+    classifier and the same 4,000 pixels as before, once for the real area and once for the shuffled area.
     """)
+
+
+@app.cell(hide_code=True)
+def _(aoi, features_img, np, plt, show):
+    # The two spatial features as maps (real area)
+    from scipy.ndimage import uniform_filter
+
+    def spatial_features(img, size=5):
+        """Neighbourhood mean and standard deviation of an image in a window of size x size pixels."""
+        filled = np.where(np.isfinite(img), img, np.nanmean(img))
+        mean = uniform_filter(filled, size)
+        sq = uniform_filter(filled ** 2, size)
+        return mean, np.sqrt(np.maximum(sq - mean ** 2, 0))
+
+    _m, _t = spatial_features(features_img["NDVI median"])
+    _fig, _axes = plt.subplots(1, 2, figsize=(12, 5.3))
+    for _ax, _img, _title, _cmap in zip(_axes, [_m, _t], ["Neighbourhood greenness (5 × 5 mean)", "Neighbourhood variability (5 × 5 std)"],
+                                        ["YlGn", "magma"]):
+        _im = _ax.imshow(np.where(aoi["valid"], _img, np.nan), cmap=_cmap, interpolation="nearest")
+        _ax.set_title(_title)
+        _ax.axis("off")
+        _fig.colorbar(_im, ax=_ax, fraction=0.046, pad=0.03)
+    _fig.tight_layout()
+    show(_fig, photo=True)
+    return (spatial_features,)
 
 
 @app.cell(hide_code=True)
@@ -1110,38 +1291,32 @@ def _(
     mo,
     np,
     sample,
+    spatial_features,
 ):
     # Spatial features in the real and in the shuffled area, and the accuracies
-    from scipy.ndimage import uniform_filter
-
-    def _spatial_features(img, size=5):
-        filled = np.where(np.isfinite(img), img, np.nanmean(img))
-        mean = uniform_filter(filled, size)
-        sq = uniform_filter(filled ** 2, size)
-        return mean, np.sqrt(np.maximum(sq - mean ** 2, 0))
-
     _H, _W = aoi["valid"].shape
     _flat = sample["rows"] * _W + sample["cols"]
     _base = features_img["NDVI median"]
-    _m_real, _t_real = _spatial_features(_base)
+    _m_real, _t_real = spatial_features(_base)
     _perm = np.random.default_rng(42).permutation(_H * _W)
     _inv = np.argsort(_perm)                          # where each pixel ends up after shuffling
-    _m_shuf, _t_shuf = _spatial_features(_base.ravel()[_perm].reshape(_H, _W))
+    _m_shuf, _t_shuf = spatial_features(_base.ravel()[_perm].reshape(_H, _W))
     _sp_real = np.column_stack([_m_real.ravel()[_flat], _t_real.ravel()[_flat]])
     _sp_shuf = np.column_stack([_m_shuf.ravel()[_inv[_flat]], _t_shuf.ravel()[_inv[_flat]]])
     _eng = feature_table(FEATURE_NAMES)
     _y = sample["label"]
     _rows = [
-        ("Only the 2 spatial features", knn_accuracy(_sp_real, _y), knn_accuracy(_sp_shuf, _y)),
-        ("8 engineered features (pixel-wise)", acc_eight, acc_eight),
-        ("8 engineered + 2 spatial features", knn_accuracy(np.column_stack([_eng, _sp_real]), _y),
+        ("Only the 2 spatial features", "the neighbourhood alone", knn_accuracy(_sp_real, _y), knn_accuracy(_sp_shuf, _y)),
+        ("8 engineered features", "the pixel's own time series", acc_eight, acc_eight),
+        ("8 engineered + 2 spatial features", "time series and neighbourhood", knn_accuracy(np.column_stack([_eng, _sp_real]), _y),
          knn_accuracy(np.column_stack([_eng, _sp_shuf]), _y)),
-        ("Embedding (pixel-wise)", acc_emb128, acc_emb128),
+        ("Embedding", "the pixel's own time series", acc_emb128, acc_emb128),
     ]
     _chance = 1 / len(sample["classes"])
-    mo.md("| Description | Accuracy, real area | Accuracy, shuffled area |\n|:---|:---|:---|\n" +
-          "\n".join(f"| {_n} | {_a:.0%} | {_b:.0%} |" for _n, _a, _b in _rows) +
-          f"\n\nGuessing at random would give about {_chance:.0%}.")
+    mo.md("| Description | Information used | Accuracy, real area | Accuracy, shuffled area |\n|:---|:---|:---|:---|\n" +
+          "\n".join(f"| {_n} | {_i} | {_a:.0%} | {_b:.0%} |" for _n, _i, _a, _b in _rows) +
+          f"\n\nAll accuracies come from the k-nearest-neighbour classifier of 1.3 (5-fold cross-validation, WorldCover labels). "
+          f"Guessing at random would give about {_chance:.0%}.")
 
 
 @app.cell(hide_code=True)
@@ -1168,23 +1343,19 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Part 4 · Your turn · find look-alikes (⏱ 15 min, on your own)
+    ## Part 4 · 👩‍💻 Your turn · find look-alikes (⏱ 15 min, on your own)
 
     A typical use of embeddings is similarity search. You point at one place, and the computer finds all places in the area
     with the most similar description. No labels are needed. You now compare two ways to search.
 
-    * With engineered features, you choose which features count.
-    * With the embedding, the model decides.
+    * With engineered features, you choose which features count. The search finds the pixels with the smallest distance in your feature space.
+    * With the embedding, the model decides. The search finds the pixels with the highest cosine similarity.
 
     How to use the tool below
 
     * Choose a place with the two sliders (row and column). The small map shows where you are (black cross). The grid lines help you to find places.
     * Choose which engineered features the search may use, and how many look-alikes it should find.
-    * You get the found pixels on the map for both searches and a small table with the share of found pixels
-      that have the same land cover as your place, and their distance from it.
-      Pixels closer than 50 m to your place are left out, because they usually belong to the same field or roof.
-    * Below the maps you see the NDVI time series of the found pixels. The features or the embedding only decide which pixels are found.
-      The curves always show the Sentinel-2 NDVI of these pixels, so you can check whether they really have a similar year.
+    * Pixels closer than 50 m to your place are left out, because they usually belong to the same field or roof.
 
     ✏️ Tasks
 
@@ -1280,7 +1451,8 @@ def _(
         _ax.imshow(_bg, interpolation="nearest")
         _ax.scatter(_cols, _rows, s=45, facecolors="none", edgecolors=_col, linewidths=1.6)
         _ax.scatter([_c0], [_r0], s=180, marker="x", c="black", linewidths=3)
-        _ax.set_title(f"{len(_rows)} look-alikes found with {_name}" + ("\n(shown on the embedding map)" if _k else "\n(shown on Sentinel-2)"))
+        _ax.set_title(f"Search with {_name}\n{len(_rows)} look-alikes (circles)" +
+                      (" on the embedding map" if _k else " on Sentinel-2"))
         _ax.axis("off")
         _ax2 = _axes[1, _k]
         for _r, _c in zip(_rows, _cols):
@@ -1288,8 +1460,8 @@ def _(
             _ax2.plot(_d, _n, "-", color="#E08214", alpha=0.35, lw=1)
         _d, _n = ndvi_series(aoi, _r0, _c0)
         _ax2.plot(_d, _n, "o-", color="black", lw=2, ms=3, label="your place")
-        _ax2.plot([], [], "-", color="#E08214", label="found pixels")
-        _ax2.set(ylim=(-0.6, 1.0), ylabel="NDVI", title=f"Sentinel-2 NDVI of the pixels found with {_name}")
+        _ax2.plot([], [], "-", color="#E08214", label="the look-alikes")
+        _ax2.set(ylim=(-0.6, 1.0), ylabel="NDVI", title=f"NDVI time series of these look-alikes")
         _ax2.set_xticks(*MONTH_TICKS)
         _ax2.legend(fontsize=9, frameon=False)
         _same = np.mean(_wc[_rows, _cols] == _wc[_r0, _c0])
@@ -1299,9 +1471,23 @@ def _(
     _ref_class = WC_NAMES.get(int(_wc[_r0, _c0]), "?")
     mo.vstack([
         mo.md(f"Your place is {_ref_class} in the land cover map.\n\n"
-              "| Search with | Same land cover as your place | Median distance from your place |\n|:---|:---|:---|\n" + "\n".join(_summary)),
+              "| Search with | Look-alikes with the same land cover as your place | Median distance from your place |\n|:---|:---|:---|\n" + "\n".join(_summary)),
         show(_fig, photo=True),
     ])
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    How to read the result
+
+    * The upper maps show where the look-alikes are. Left, the search with your engineered features. Right, the search with the embedding.
+    * The lower plots are a check. Each search only decides which pixels it finds. To see whether these pixels really behave like your place,
+      we plot their NDVI time series from Sentinel-2, the same kind of curve as in Part 1. The black line is your place, every orange line is one look-alike.
+      The NDVI is not part of the embedding, it is only used here to check the result.
+    * If the orange lines follow the black line closely, the search found pixels with a very similar year.
+      If they spread out, the found pixels are only similar in some respects, for example only in summer.
+    """)
 
 
 @app.cell(hide_code=True)
@@ -1330,8 +1516,8 @@ def _(answer_grid, grid_layout, mo):
     _rows = ["Who decides what matters?", "Does each number have a meaning?", "Can you explain a wrong result?",
              "Does it use the space around a pixel?", "When would you use it?"]
     _cols = ["Engineered features", "Embedding"]
-    synthesis_table = answer_grid("5", _rows, _cols)
-    grid_layout(synthesis_table, "5", _rows, _cols)
+    synthesis_table = answer_grid("Table 5", _rows, _cols, label="Engineered features vs. embedding")
+    grid_layout(synthesis_table, "Table 5", _rows, _cols)
     return (synthesis_table,)
 
 
@@ -1345,15 +1531,21 @@ def _(mo):
     in the Lesachtal in Carinthia, where the storm Vaia threw large areas of forest in October 2018.
     The guiding question is what a change in the embedding tells us, and what it does not.
 
-    Before you leave, download your answers with the button below (or with cell 3 of the Colab launcher).
-    Colab forgets everything when the session ends.
+    ## Your workbook
+
+    Before you leave, download your workbook. It is one HTML page with all questions, your tables and your answers,
+    and you can open it in any browser. ▶ Run the cell below and click the button. Colab forgets everything when the session ends.
     """)
 
 
 @app.cell(hide_code=True)
-def _(answers_text, mo):
-    # Button to download all your answers as a text file
-    mo.download(data=lambda: answers_text().encode("utf8"), filename="my_answers.md", label="Download my answers")
+def _(answers_text, mo, workbook_html):
+    # Buttons to download your filled-in workbook (HTML) and your answers as plain text
+    mo.hstack([
+        mo.download(data=lambda: workbook_html().encode("utf8"), filename="my_workbook.html", mimetype="text/html",
+                    label="Download my workbook (HTML)"),
+        mo.download(data=lambda: answers_text().encode("utf8"), filename="my_answers.md", label="Download my answers as text"),
+    ], justify="start")
 
 
 if __name__ == "__main__":
