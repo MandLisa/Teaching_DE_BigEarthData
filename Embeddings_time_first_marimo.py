@@ -28,8 +28,9 @@ def _(mo):
     In the theory part you saw how the time series of a pixel can be described. Classically, we design this description ourselves,
     for example with spectral indices such as the NDVI, with statistics of the time series such as the median or the seasonal amplitude,
     or with spatial features such as texture.
-    Representation learning takes a different approach. A model learns the description itself from millions of unlabelled satellite time series.
-    The result is called an embedding, a list of numbers for every pixel.
+    Representation learning takes a different approach. Here, a model learns from the data itself how to describe them,
+    instead of a person defining the description. It is trained on millions of unlabelled satellite time series.
+    The result is called an embedding, a list of values for every pixel. Each value is called a dimension.
 
     | Part | Content |
     |:---|:---|
@@ -410,13 +411,15 @@ def _(mo):
     | Dataset | What it is | What we use it for |
     |:---|:---|:---|
     | Sentinel-2, 2024 | reflectance in 10 bands from visible light to shortwave infrared, the two least cloudy days of every month (24 days), clouds masked | time series, indices and engineered features |
-    | TESSERA embeddings, 2024 | 128 numbers per pixel, computed by the model TESSERA (v2 nano, Sentinel-2 only) from the observations of 2024 | the learned description of each pixel |
-    | ESA WorldCover | global land cover map with 10 m pixels (2021) | reference labels. They are not perfect either. |
+    | TESSERA embeddings, 2024 | 128 dimensions per pixel, computed by the model TESSERA from the observations of 2024 | the learned description of each pixel |
+    | ESA WorldCover, 2021 | global land cover map with 10 m pixels | reference labels. They are three years older than our data and not perfect either. |
 
-    ▶ Run the cell below. It shows the area, the land cover map and the TESSERA embedding as a colour picture.
-    What this picture means comes in Part 2.
+    Clouds are masked, and even the least cloudy day of a month can be completely cloudy, which is common in the Alps.
+    So the time series of every pixel has gaps. You will see them in the NDVI curves in Part 1.
+    The engineered features and the embedding are both computed from the cloud-free days only.
 
-    Even the least cloudy days of a month can be completely cloudy, which is common in the Alps. So every time series has gaps.
+    ▶ Run the cell below. It shows the area, the land cover map and the TESSERA embedding as RGB.
+    What this RGB means comes in Part 2.
     """)
 
 
@@ -435,14 +438,14 @@ def _(PCA, WC_COLOURS, WC_NAMES, aoi, np, plt, show, true_colour):
     _gs = _fig.add_gridspec(1, 3, width_ratios=[1, 1, 1])
     _a0, _a1, _a2 = _fig.add_subplot(_gs[0]), _fig.add_subplot(_gs[1]), _fig.add_subplot(_gs[2])
     _a0.imshow(true_colour(aoi), interpolation="nearest")
-    _a0.set_title("Sentinel-2, true colour (median 2024)")
+    _a0.set_title("Sentinel-2, true colour")
     _a0.axis("off")
     _a1.imshow(_idx, cmap=ListedColormap([WC_COLOURS[_c] for _c in _codes]), vmin=0, vmax=len(_codes) - 1, interpolation="nearest")
     _a1.set_title("ESA WorldCover land cover")
     _a1.axis("off")
     _a1.legend(handles=[Patch(color=WC_COLOURS[_c], label=WC_NAMES[_c]) for _c in _codes],
                loc="upper center", bbox_to_anchor=(0.5, -0.02), ncol=3, frameon=False, fontsize=9)
-    # same colouring as in Part 2.4 (3 principal components of the 128 numbers as RGB)
+    # same colouring as in Part 2.4 (3 principal components of the 128 dimensions as RGB)
     _v = aoi["valid"]
     _X = aoi["embeddings"][_v]
     _pca = PCA(n_components=3, random_state=0).fit(_X[np.random.default_rng(0).choice(len(_X), min(20000, len(_X)), replace=False)])
@@ -523,7 +526,7 @@ def _(LETTERS, PIXELS, aoi, guesses, mo, plt, reveal, show, true_colour):
     _correct = sum(guesses.value[_l] == _n for _l, _n in LETTERS.items())
     mo.hstack([show(_fig, photo=True),
                mo.md("\n".join(["| Pixel | Your guess | Answer |", "|:---|:---|:---|"] + _rows) +
-                     f"\n\n{_correct} of 5 correct. From now on, the pixels are called by their land cover.")],
+                     f"\n\n{_correct} of 5 correct.")],
               justify="start", align="center")
 
 
@@ -535,6 +538,10 @@ def _(mo):
     Reading curves by eye does not work for millions of pixels. The classic way is to summarise each time series with a few values
     that you design yourself, for example the median NDVI of the year. Each value is a feature with a name and a clear meaning.
     We call them engineered features.
+
+    Every feature needs a reason, why it should help with your task. For example, fields are bare for a few weeks
+    after ploughing, meadows are not. So the NDVI 10th percentile, the greenness on the "worst" days of the year,
+    should be lower for fields than for meadows. A feature without such a reason usually adds noise rather than information.
 
     /// admonition | Note
         type: info
@@ -667,18 +674,19 @@ def _(mo):
 
     So far you decided how to describe a pixel. Now a model does it.
 
-    An embedding is a list of numbers that describes something, here the year of one pixel.
-    The model TESSERA was trained on millions of Sentinel-1 and Sentinel-2 time series from all over the world.
-    It takes all bands and all cloud-free days of a pixel and turns them into 128 numbers. Each number is called a dimension.
-    Our embeddings come from TESSERA v2 nano, which uses Sentinel-2 only, and were computed from the observations of 2024.
+    An embedding is a list of values that describes something, here the year of one pixel.
+    The model TESSERA was trained on millions of satellite time series from all over the world.
+    It takes all bands and all cloud-free days of a pixel and turns them into 128 values, called dimensions.
 
-    During training, nobody told the model which numbers to compute. It learned to give the same pixel similar numbers,
-    no matter on which days the satellite saw it.
+    How does the model learn this without labels? During training it gets the time series of the same pixel twice,
+    each time with a different random selection of its cloud-free days. It has to give both versions similar dimensions.
+    To manage this, it has to keep what is typical for the pixel over the whole year, and ignore on which days the satellite happened to see it.
+    Nobody tells the model which properties to keep. It finds them itself.
 
     /// admonition | Note
         type: info
 
-    In an embedding, the model decides what matters. That is why the 128 numbers have no names and no units.
+    In an embedding, the model decides what matters. That is why the 128 dimensions have no names and no units.
     ///
 
     ### 2.1 The embedding of one pixel
@@ -702,7 +710,7 @@ def _(PIXELS, aoi, code_pixel, np):
     row, col = PIXELS[code_pixel.value]
     my_embedding = aoi["embeddings"][row, col]
 
-    print(f"The {code_pixel.value} pixel is described by {len(my_embedding)} numbers")
+    print(f"The {code_pixel.value} pixel is described by {len(my_embedding)} dimensions")
     print(np.round(my_embedding, 2))
     return
 
@@ -710,8 +718,8 @@ def _(PIXELS, aoi, code_pixel, np):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    A long list of numbers is hard to read. Below you see one pixel described in three ways, by its NDVI time series,
-    its eight engineered features and its 128 embedding numbers. Choose a second pixel to compare.
+    A long list of values is hard to read. Below you see one pixel described in three ways, by its NDVI time series,
+    its eight engineered features and its 128 embedding dimensions. Choose a second pixel to compare.
     """)
 
 
@@ -761,7 +769,7 @@ def _(
     _a1.axvline(0, color="grey", lw=0.8)
     _a1.set(xlim=(-1, 1), xlabel="feature value", title="Eight engineered features")
     _a2.axhline(0, color="grey", lw=0.8)
-    _a2.set(xlabel="dimension (0 to 127)", ylabel="value (no unit)", title="128 embedding numbers", xlim=(-1, 128))
+    _a2.set(xlabel="dimension (0 to 127)", ylabel="value (no unit)", title="128 embedding dimensions", xlim=(-1, 128))
     _fig.tight_layout()
     show(_fig)
 
@@ -774,7 +782,7 @@ def _(mo):
     * Left, the NDVI time series. The field is bare in April and May (ploughed and sown) and has a second peak in summer.
       The meadow stays green almost all year.
     * Middle, the eight engineered features. Each bar has a meaning, so you can say why the two pixels differ.
-    * Right, the 128 embedding numbers. You can see where the lines differ, but not why.
+    * Right, the 128 embedding dimensions. You can see where the lines differ, but not why.
       Look at how far apart the lines are overall, not at single peaks.
 
     ✏️ Task 2.1 Compare a very different pair (for example Forest and Water) and a similar pair (for example Forest and Meadow).
@@ -795,31 +803,8 @@ def _(mo):
     mo.md(r"""
     ### 2.2 Similarity between embeddings
 
-    Embeddings can also be shown as a barcode, one row per pixel and one box per dimension. Red means high, blue low.
-    """)
-
-
-@app.cell(hide_code=True)
-def _(PIXEL_EMB, PIXEL_NAMES, np, plt, show):
-    # The embeddings of the five example pixels as barcodes
-    _E = np.stack([PIXEL_EMB[_n] for _n in PIXEL_NAMES])
-    _lim = np.percentile(np.abs(_E), 98)
-    _fig, _ax = plt.subplots(figsize=(14, 2.8))
-    _im = _ax.imshow(_E, cmap="RdBu_r", vmin=-_lim, vmax=_lim, aspect="auto", interpolation="nearest")
-    _ax.set_yticks(range(len(PIXEL_NAMES)), PIXEL_NAMES)
-    _ax.set_xlabel("dimension (0 to 127)")
-    for _s in _ax.spines.values():
-        _s.set_visible(False)
-    _fig.colorbar(_im, ax=_ax, fraction=0.02, pad=0.01, label="value")
-    _fig.tight_layout()
-    show(_fig)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    Two pixels are similar if their lists of numbers are similar. A common measure is the cosine similarity.
-    It is close to 1 for pixels with a very similar year and lower for different ones (it can even be negative).
+    Two pixels are similar if their dimensions are similar. A common measure is the cosine similarity.
+    It is close to 1 for pixels whose time series are alike and lower for different ones (it can even be negative).
     The code cell below computes it for the two pixels you choose.
     """)
 
@@ -876,20 +861,18 @@ def _(mo):
     mo.md(r"""
     #### 👩‍💻 Your turn
 
-    ✏️ Task 2.2 Use the barcodes, the code cell and the table above.
+    ✏️ Task 2.2 Use the code cell and the table above.
 
     * (a) Which two pixels are most similar, which two are least similar? Does this match their NDVI time series from Part 1?
-    * (b) Look at the barcodes. Is there a single dimension that tells you "this is forest" or "this is water"?
-    * (c) Is a cosine similarity of 0.8 high or low? What do you need to compare it with?
+    * (b) Is a cosine similarity of 0.8 high or low? What do you need to compare it with?
     """)
 
 
 @app.cell(hide_code=True)
 def _(answers, mo):
     # Text boxes for your answers
-    ans_22 = answers(("2.2a", "Most and least similar pair, and does it match the curves?"),
-                     ("2.2b", "A single dimension for one land cover type?"),
-                     ("2.2c", "Is 0.8 high or low?"))
+    ans_22 = answers(("2.2a", "Most and least similar pair, and does it match the NDVI curves?"),
+                     ("2.2b", "Is 0.8 high or low? What do you compare it with?"), rows=2)
     mo.vstack(list(ans_22.values()))
     return (ans_22,)
 
@@ -899,18 +882,14 @@ def _(mo):
     mo.md(r"""
     ### 2.3 The embedding space
 
-    Like your features in Part 1, the 128 numbers span a space, now with 128 axes. The left plot shows the two directions
+    Like your features in Part 1, the 128 dimensions span a space, now with 128 axes. The left plot shows the two directions
     in which the pixels differ most (the first two principal components of a PCA). The right plot shows the same pixels on the map.
 
-    Pixels with a similar year end up close to each other in this space, no matter where they are on the ground.
+    Pixels that behave alike through the year end up close to each other in this space, no matter where they are on the ground.
     Two meadows 3 km apart can be neighbours in the embedding space, while a meadow and the roof next to it are far apart.
 
     The orange circles mark the pixels closest to your chosen pixel in all 128 dimensions.
     The text below the figure says how far away they are on the ground and how many have the same land cover.
-
-    #### 👩‍💻 Your turn
-
-    ✏️ Task 2.3 Choose each of the five pixels in turn, fill in the table and answer the question.
     """)
 
 
@@ -976,34 +955,16 @@ def _(
 
 
 @app.cell(hide_code=True)
-def _(PIXEL_NAMES, answer_grid, grid_layout, mo):
-    # Table for the five pixels
-    _cols = ["median distance (m)", "same land cover (%)", "where on the map? (keywords)"]
-    grid_space = answer_grid("Table 2.3", PIXEL_NAMES, _cols, label="Closest pixels in the embedding space")
-    mo.vstack([mo.md("✏️ Your table"), grid_layout(grid_space, "Table 2.3", PIXEL_NAMES, _cols)])
-    return (grid_space,)
-
-
-@app.cell(hide_code=True)
-def _(answers, mo):
-    # Text box for your answer
-    ans_23 = answers(("2.3", "Why can two pixels be close in the embedding space but far apart on the ground? "
-                             "For which pixel does it work worst, and why could that be?"))
-    mo.vstack(list(ans_23.values()))
-    return (ans_23,)
-
-
-@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
     ### 2.4 The embedding as a map
 
-    Three pictures of the same area, from left to right.
+    Three representations of the same area, from left to right.
 
     * Sentinel-2 in true colour.
     * Engineered features as RGB, with red = NDVI amplitude, green = NDVI 90th percentile and blue = NDWI.
       You know what each colour means, because you chose the features.
-    * Embedding as RGB. A PCA finds the three directions in which the 128 numbers differ most, shown as red, green and blue.
+    * Embedding as RGB. A PCA finds the three directions in which the 128 dimensions differ most, shown as red, green and blue.
       Same colour means similar embedding, but the colours themselves mean nothing.
     """)
 
@@ -1050,9 +1011,9 @@ def _(mo):
 
     * (a) Sentinel-2. Name three surfaces you can recognise. What helps you, colour, shape or context?
     * (b) Engineered RGB. Where are the yellow, green, blue and dark pixels? Which land cover do they show?
-      What does the picture show that the true colour image does not?
+      What does it show that the true colour image does not?
     * (c) Embedding RGB. Find two places far apart with the same colour. Do they have the same land cover in the Sentinel-2 image?
-      What can you say from an embedding colour, and what not?
+      What can you say from an embedding colour, and what not? Keep in mind that the RGB shows only three directions out of 128 dimensions.
     """)
 
 
@@ -1069,52 +1030,10 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    #### Single dimensions (optional)
-
-    Like one band of a satellite image, you can look at one number at a time.
-    Left Sentinel-2, middle one engineered feature, right one embedding dimension. Look at about five dimensions.
-    Does any of them show just one land cover type, or do they mix several?
-    """)
-
-
-@app.cell(hide_code=True)
-def _(FEATURE_NAMES, mo):
-    # Menu for one engineered feature and slider for one embedding dimension
-    feat_map = mo.ui.dropdown(FEATURE_NAMES, value="NDVI 90th percentile", label="engineered feature")
-    dim_map = mo.ui.slider(0, 127, value=0, label="embedding dimension", show_value=True)
-    mo.hstack([feat_map, dim_map], justify="start", gap=3)
-    return dim_map, feat_map
-
-
-@app.cell(hide_code=True)
-def _(aoi, dim_map, feat_map, features_img, np, plt, show, true_colour):
-    # Sentinel-2, one engineered feature and one embedding dimension as maps
-    _fig, _axes = plt.subplots(1, 3, figsize=(16, 4.9), gridspec_kw=dict(width_ratios=[1, 1.2, 1.2]))
-    _axes[0].imshow(true_colour(aoi), interpolation="nearest")
-    _axes[0].set_title("Sentinel-2, true colour")
-    _axes = _axes[1:]
-    _f = features_img[feat_map.value]
-    _im1 = _axes[0].imshow(_f, cmap="viridis", vmin=np.nanpercentile(_f, 2), vmax=np.nanpercentile(_f, 98), interpolation="nearest")
-    _axes[0].set_title(feat_map.value)
-    _fig.colorbar(_im1, ax=_axes[0], fraction=0.046, pad=0.03)
-    _e = aoi["embeddings"][..., dim_map.value]
-    _lim = np.nanpercentile(np.abs(_e), 98)
-    _im2 = _axes[1].imshow(_e, cmap="RdBu_r", vmin=-_lim, vmax=_lim, interpolation="nearest")
-    _axes[1].set_title(f"Embedding dimension {dim_map.value} (no unit)")
-    _fig.colorbar(_im2, ax=_axes[1], fraction=0.046, pad=0.03)
-    for _ax in _fig.axes[:3]:
-        _ax.axis("off")
-    _fig.tight_layout()
-    show(_fig, photo=True)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
     ### 2.5 Classification accuracy
 
     The same classifier as in 1.3, with the same pixels and the same labels. Only the description changes.
-    For a comparison with the same number of values, the third row squeezes the 128 embedding numbers into 8 with a PCA.
+    For a comparison with the same number of values, the third row squeezes the 128 embedding dimensions into 8 with a PCA.
     """)
 
 
@@ -1129,8 +1048,8 @@ def _(PCA, acc_eight, acc_two, knn_accuracy, mo, sample):
     |:---|:---|:---|:---|
     | Your two features | you | 2 | {acc_two:.0%} |
     | All eight engineered features | you | 8 | {acc_eight:.0%} |
-    | Embedding, squeezed to 8 numbers | the model | 8 | {acc_emb8:.0%} |
-    | Embedding, all numbers | the model | 128 | {acc_emb128:.0%} |
+    | Embedding, squeezed to 8 dimensions | the model | 8 | {acc_emb8:.0%} |
+    | Embedding, all 128 dimensions | the model | 128 | {acc_emb128:.0%} |
     """)
     return (acc_emb128,)
 
@@ -1144,8 +1063,6 @@ def _(mo):
     Embeddings help most when you have only few labels, when one description should serve many tasks or large areas,
     or when several sensors should be combined. They help less when a simple index already answers the question,
     when you need to explain a result, or when your area differs strongly from the data the model was trained on.
-
-    Training and test pixels come from the same small area and are often neighbours, so all accuracies would be lower in a new region.
 
     /// admonition | Key message
         type: info
@@ -1174,7 +1091,7 @@ def _(mo):
     Your engineered features and the TESSERA embedding are both computed from the time series of one single pixel.
     Neither of them looks at the pixels around it.
 
-    ### 3.1 Shuffled pixels
+    ### 3.1 Shuffled pixels (optional)
 
     On the right, the same pixels are moved to random places. Each pixel keeps its whole year.
     A pixel-wise description does not change, every pixel gets the same features and the same embedding as before.
@@ -1319,15 +1236,10 @@ def _(mo):
 
     ✏️ Tasks
 
-    4.1 Choose three places of different kinds (for example forest, meadow, village, river).
-    For each place, write down the land cover and the numbers from the table for both searches.
+    4.1 Compare the two searches for a meadow or field and for a place in the village.
+    Which search finds more look-alikes with the same land cover, and whose NDVI curves follow yours more closely?
 
-    4.2 (optional) Change the selection of engineered features for one place. Can you find a set that works as well as the embedding?
-
-    4.3 Find a place where the embedding finds something surprising (another land cover, or curves that look different).
-    Describe it and give a possible reason.
-
-    4.4 In two or three sentences, what did the embedding do better, and what did your engineered features do better?
+    4.2 In one sentence each, what is the strength of the embedding search, and what is the strength of the search with engineered features?
     """)
 
 
@@ -1449,8 +1361,11 @@ def _(mo):
 
     * The maps show where the look-alikes are, left from the search with engineered features, right from the search with the embedding.
     * The curves below are a check. Black is the NDVI time series of your place, every orange line is one look-alike.
-      If the orange lines follow the black line, the search found pixels with a similar year.
-      If they spread out, the look-alikes are only similar in parts of the year.
+      If the orange lines follow the black line, the search found pixels that behave like your place through the whole year.
+    * If an orange line leaves the black line for a while, that look-alike behaves differently in that part of the year.
+      This happens more often with engineered features. Features such as percentiles, median or amplitude summarise the whole year,
+      but they do not say when something happens. A meadow that is cut in May and one that is cut in August can have almost the same features.
+      The embedding keeps more of the timing, so its look-alikes follow the curve more closely.
     * The table gives the same check as numbers. "NDVI difference" is the average gap between the curves of the look-alikes and your curve
       (0 = identical curves, smaller is better).
     * Most engineered features are computed from the NDVI, so this check favours them a little.
@@ -1458,12 +1373,42 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    #### Similarity map
+
+    The search above shows only the closest pixels. The map below shows the cosine similarity of every pixel to your place.
+    Bright pixels have an embedding close to yours, dark pixels a very different one.
+    It updates when you move the sliders.
+    """)
+
+
+@app.cell(hide_code=True)
+def _(aoi, mo, my_col, my_row, np, plt, show, true_colour, unit):
+    # Cosine similarity of every pixel to your place
+    _r0, _c0 = my_row.value, my_col.value
+    mo.stop(not aoi["valid"][_r0, _c0], mo.md("This pixel has no data. Choose another place."))
+    _emb = unit(np.nan_to_num(aoi["embeddings"]))
+    _sim = _emb @ _emb[_r0, _c0]
+    _sim = np.where(aoi["valid"], _sim, np.nan)
+    _fig, _axes = plt.subplots(1, 2, figsize=(13, 5.6), gridspec_kw=dict(width_ratios=[1, 1.2]))
+    _axes[0].imshow(true_colour(aoi), interpolation="nearest")
+    _axes[0].set_title("Sentinel-2, true colour")
+    _im = _axes[1].imshow(_sim, cmap="magma", vmin=np.nanpercentile(_sim, 2), vmax=1, interpolation="nearest")
+    _axes[1].set_title("Cosine similarity to your place")
+    _fig.colorbar(_im, ax=_axes[1], fraction=0.046, pad=0.02)
+    for _ax in _axes:
+        _ax.scatter([_c0], [_r0], s=160, marker="x", c="#00BFFF", linewidths=3)
+        _ax.axis("off")
+    _fig.tight_layout()
+    show(_fig, photo=True)
+
+
+@app.cell(hide_code=True)
 def _(answers, mo):
     # Text boxes for your answers
-    ans_4 = answers(("4.1", "Three places, their land cover, and the table numbers for both searches"),
-                    ("4.2", "(optional) A set of engineered features that works as well as the embedding?"),
-                    ("4.3", "A surprising result of the embedding, and a possible reason"),
-                    ("4.4", "What did the embedding do better, what did your features do better?"), rows=4)
+    ans_4 = answers(("4.1", "Meadow or field, and village. Which search finds more of the same land cover, whose curves follow yours more closely?"),
+                    ("4.2", "Strength of the embedding search, strength of the search with engineered features"), rows=4)
     mo.vstack(list(ans_4.values()))
     return (ans_4,)
 
@@ -1501,17 +1446,27 @@ def _(mo):
     ## Your workbook
 
     Before you leave, download your workbook. It is one HTML page with all questions, your tables and your answers.
-    ▶ Run the cell below and click the button. Colab forgets everything when the session ends.
+    ▶ Run the two cells below, click "Prepare my workbook" and then the download button. Colab forgets everything when the session ends.
     """)
 
 
 @app.cell(hide_code=True)
-def _(answers_text, mo, workbook_html):
-    # Buttons to download your filled-in workbook (HTML) and your answers as plain text
+def _(mo):
+    # Button to prepare your workbook
+    prepare = mo.ui.run_button(label="Prepare my workbook")
+    prepare
+    return (prepare,)
+
+
+@app.cell(hide_code=True)
+def _(answers_text, mo, prepare, workbook_html):
+    # Download buttons for your workbook (HTML) and your answers as plain text
+    mo.stop(not prepare.value, mo.md("Click the button above. If you change answers afterwards, click it again."))
     mo.hstack([
-        mo.download(data=lambda: workbook_html().encode("utf8"), filename="my_workbook.html", mimetype="text/html",
+        mo.download(data=workbook_html().encode("utf8"), filename="my_workbook.html", mimetype="text/html",
                     label="Download my workbook (HTML)"),
-        mo.download(data=lambda: answers_text().encode("utf8"), filename="my_answers.md", label="Download my answers as text"),
+        mo.download(data=answers_text().encode("utf8"), filename="my_answers.md", mimetype="text/markdown",
+                    label="Download my answers as text"),
     ], justify="start")
 
 
