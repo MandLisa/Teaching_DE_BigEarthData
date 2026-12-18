@@ -726,8 +726,8 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(PIXEL_NAMES, mo):
     # Menus for one pixel and a second one to compare
-    pix_a = mo.ui.dropdown(PIXEL_NAMES, value="Field", label="pixel")
-    pix_b = mo.ui.dropdown(["none"] + PIXEL_NAMES, value="Meadow", label="compare with")
+    pix_a = mo.ui.dropdown(PIXEL_NAMES, value="Meadow", label="pixel")
+    pix_b = mo.ui.dropdown(["none"] + PIXEL_NAMES, value="Built-up", label="compare with")
     mo.hstack([pix_a, pix_b], justify="start")
     return pix_a, pix_b
 
@@ -777,16 +777,14 @@ def _(
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    How to read this figure (Field and Meadow)
+    How to read this figure (Meadow and Built-up)
 
-    * Left, the NDVI time series. The field is bare in April and May (ploughed and sown) and has a second peak in summer.
-      The meadow stays green almost all year.
+    * Left, the NDVI time series. The meadow is green for most of the year. Its NDVI drops in January (snow)
+      and briefly when it is cut. The built-up pixel stays around zero all year, because roofs and roads have hardly any vegetation.
     * Middle, the eight engineered features. Each bar has a meaning, so you can say why the two pixels differ.
-    * Right, the 128 embedding dimensions. You can see where the lines differ, but not why.
+      For example, all NDVI features are much lower for the built-up pixel, and its NDBI is higher.
+    * Right, the 128 embedding dimensions. The lines differ in many dimensions at once, but no single dimension tells you why.
       Look at how far apart the lines are overall, not at single peaks.
-
-    ✏️ Task 2.1 Compare a very different pair (for example Forest and Water) and a similar pair (for example Forest and Meadow).
-    In which description can you explain the difference, in which can you only see it?
     """)
 
 
@@ -801,11 +799,16 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 2.2 Similarity between embeddings
-
     Two pixels are similar if their dimensions are similar. A common measure is the cosine similarity.
-    It is close to 1 for pixels whose time series are alike and lower for different ones (it can even be negative).
-    The code cell below computes it for the two pixels you choose.
+    Think of each embedding as an arrow in the 128-dimensional space. The cosine similarity is the cosine of the angle between the two arrows.
+
+    It is computed in three steps. Multiply the two values of every dimension and add up these 128 products.
+    Then divide the sum by the length of each arrow (the square root of the sum of its squared values).
+
+    cosine similarity = (a₁·b₁ + a₂·b₂ + … + a₁₂₈·b₁₂₈) / (length of a × length of b)
+
+    It is 1 if both arrows point in the same direction, close to 1 for pixels whose time series are alike,
+    and lower for different ones (it can even be negative). The code cell below computes it for the two pixels you choose.
     """)
 
 
@@ -1086,12 +1089,12 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ## Part 3 Spatial context
+    ## Part 3 Spatial context (optional)
 
     Your engineered features and the TESSERA embedding are both computed from the time series of one single pixel.
     Neither of them looks at the pixels around it.
 
-    ### 3.1 Shuffled pixels (optional)
+    ### 3.1 Shuffled pixels
 
     On the right, the same pixels are moved to random places. Each pixel keeps its whole year.
     A pixel-wise description does not change, every pixel gets the same features and the same embedding as before.
@@ -1120,7 +1123,7 @@ def _(aoi, emb_rgb, np, plt, show, true_colour):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 3.2 Spatial features (optional)
+    ### 3.2 Spatial features
 
     If the neighbourhood tells us something about a pixel, a classifier should be able to guess its land cover from the neighbourhood alone.
     After shuffling, this should no longer work.
@@ -1446,7 +1449,11 @@ def _(mo):
     ## Your workbook
 
     Before you leave, download your workbook. It is one HTML page with all questions, your tables and your answers.
-    ▶ Run the two cells below, click "Prepare my workbook" and then the download button. Colab forgets everything when the session ends.
+    ▶ Run the next two cells, click "Prepare my workbook" and then the download button. Colab forgets everything when the session ends.
+
+    If you also want the whole notebook with all figures, run the last cell and click "Export the whole notebook".
+    This runs the notebook once more in the background and takes about a minute. Your answers are included,
+    the menus and sliders are shown with their starting values.
     """)
 
 
@@ -1468,6 +1475,33 @@ def _(answers_text, mo, prepare, workbook_html):
         mo.download(data=answers_text().encode("utf8"), filename="my_answers.md", mimetype="text/markdown",
                     label="Download my answers as text"),
     ], justify="start")
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    # Button to export the whole notebook with all figures as one HTML file
+    export_all = mo.ui.run_button(label="Export the whole notebook")
+    export_all
+    return (export_all,)
+
+
+@app.cell(hide_code=True)
+def _(export_all, mo):
+    # Runs the notebook once more in the background and offers the result for download
+    import subprocess as _sp, sys as _sys, os as _os
+    mo.stop(not export_all.value)
+    try:
+        _nb = __file__
+    except NameError:
+        _nb = "Embeddings_time_first_marimo.py"
+    with mo.status.spinner(title="Exporting the notebook, this takes about a minute ..."):
+        _res = _sp.run([_sys.executable, "-m", "marimo", "export", "html", _nb, "-o", "my_notebook.html", "-f"],
+                       capture_output=True, text=True)
+    mo.stop(not _os.path.exists("my_notebook.html"),
+            mo.md("The export did not work. In Colab, go back to the launcher tab and run cell 3."))
+    with open("my_notebook.html", "rb") as _f:
+        _data = _f.read()
+    mo.download(data=_data, filename="my_notebook.html", mimetype="text/html", label="Download the whole notebook (HTML)")
 
 
 if __name__ == "__main__":
