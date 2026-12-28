@@ -1,0 +1,4 @@
+/* keep the first line of folded code cells readable (marimo greys it out by default) */
+.marimo-cell .cm.opacity-20 { opacity: 1 !important; }
+.marimo-cell .cm.opacity-20 .cm-line,
+.marimo-cell .cm.opacity-20 .cm-line span { color: #334155 !important; font-style: normal !important; }
