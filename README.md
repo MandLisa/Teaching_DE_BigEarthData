@@ -73,3 +73,7 @@ This is a teaching setup. The published TESSERA embeddings use Sentinel-1 *and* 
 - Zanaga, D. et al. (2022). ESA WorldCover 10 m 2021 v200. [doi:10.5281/zenodo.7254221](https://doi.org/10.5281/zenodo.7254221)
 
 Contains modified Copernicus Sentinel data (2018 to 2025).
+
+## Contact
+
+Lisa Mandl, Z_GIS, University of Salzburg

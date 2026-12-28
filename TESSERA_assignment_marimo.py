@@ -14,18 +14,19 @@ def _(mo):
     # Assignment: follow a change of your choice
     ### Digital Earth: Big Earth Data Concepts, representation learning
 
-    Individual work, about 6 hours, pass or fail. Choose a change of the land surface between 2018 and 2025, larger than 10 hectares, for example a fire, a solar park or a shrinking glacier.
+    Choose a change of the land surface between 2018 and 2025, larger than 10 hectares, for example a fire, a solar park or a shrinking glacier.
 
-    | Step | What you do | Time |
-    |:---|:---|:---|
-    | 1 Choose | a place, and a source that says what happened and when | 1 h |
-    | 2 Predict | write down what you expect before you see the embeddings | ½ h |
-    | 3 Test | judge 20 points by eye, then compare them with the change map | 1½ h |
-    | 4 Search | write the code for the fingerprint, and look for the same kind of change in a second place | 2 h |
-    | 5 Explain | what fits your predictions, what does not, and why | ½ h |
+    | Step | What you do |
+    |:---|:---|
+    | 1 Choose | a place, and a source that says what happened and when |
+    | 2 Predict | write down what you expect before you see the embeddings |
+    | 3 Test | judge 20 points by eye, then compare them with the change map |
+    | 4 Search | write the code for the fingerprint, and look for the same kind of change in a second place |
+    | 5 Explain | what fits your predictions, what does not, and why |
+    | 6 Extra | for a better grade: build a better fingerprint and test it in two new places |
 
     Run the cells from top to bottom with ▶ or Shift + Enter. ✏️ marks a task and 💬 a question. You change three cells yourself, two with your places and one with a few lines of code. Everything else works with menus and sliders.
-    The answers have to come from your own places and your own eyes. An AI tool has not seen them.
+    **AI tools are not allowed**, not for the code and not for the text. The answers have to come from your own places and your own eyes.
     Colab deletes everything when the session ends. At the end of every working day, run cell 3 in the launcher tab. It downloads a backup, and the launcher explains how to continue with it.
     """)
     return
@@ -985,6 +986,185 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    ## Step 6 Extra task for a better grade
+
+    This step is optional. Your fingerprint comes from one place. So it may contain things that belong to this place and not to the change, for example the local crops or the weather of that year. Can you build a better one?
+
+    ### 6.1 Your idea
+
+    ✏️ Write a function that returns a better fingerprint. You decide how. It may use the changed pixels of your first place, your second place and your control. One idea is to combine both places, another one is to leave out what the control has in common with them. Your own ideas are welcome.
+    """)
+    return
+
+
+@app.cell
+def _():
+    # Your code for a better fingerprint
+    def my_better_fingerprint(change_1, change_2, change_control):
+        """The three inputs are after minus before, shape (number of pixels, 128).
+        change_1: the pixels of your fingerprint in 4.2
+        change_2: the pixels in your second place that match (4.5)
+        change_control: the changed pixels in your control
+        Returns 128 numbers."""
+        return None
+    return (my_better_fingerprint,)
+
+
+@app.cell(hide_code=True)
+def _(CHANGE_1, FINGERPRINT, FINGER_PIXELS, MATCHES, change_vectors, difference, match_line, minus_typical, mo, my_better_fingerprint, np, search_threshold):
+    # Calculate the better fingerprint
+    def changed_pixels(label, only_matches):
+        """After minus before for the changed pixels of one place."""
+        _p, _d, _diff, _match = MATCHES[label]
+        _on = np.nan_to_num(_match, nan=-2) >= match_line.value if only_matches else np.nan_to_num(_diff) > search_threshold.value
+        return change_vectors(_d["emb"][_p["before"]], _d["emb"][_p["after"]], minus_typical.value)[0][_on]
+
+
+    _inputs = [CHANGE_1[FINGER_PIXELS], changed_pixels("Second place", True), changed_pixels("Control", False)]
+    _n = [len(_x) for _x in _inputs]
+    mo.stop(min(_n) < 5, mo.md(f"The function needs at least 5 pixels from each place. Now there are {_n[0]}, {_n[1]} and {_n[2]}. Change the settings in 4.5."))
+    BETTER, _say = None, ""
+    try:
+        _f = my_better_fingerprint(*[_x.copy() for _x in _inputs])
+        if _f is None:
+            _say = "`my_better_fingerprint` still returns None. This step is optional."
+        elif np.shape(_f) != (128,) or not np.isfinite(_f).all() or not np.any(_f):
+            _say = f"The result should be 128 numbers, not all zero and without gaps. Now it has the shape {np.shape(_f)}."
+        else:
+            BETTER = np.asarray(_f, np.float32)
+            _say = (f"Your function works. It used {_n[0]} pixels from the first place, {_n[1]} from the second place and {_n[2]} from the control. "
+                    f"The similarity between the first and the better fingerprint is {1 - float(difference(FINGERPRINT, BETTER)):.2f}.")
+    except Exception as _err:
+        _say = f"Your code stops with an error: {type(_err).__name__}, {_err}"
+    mo.md(_say)
+    return (BETTER, changed_pixels,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 6.2 Two new places
+
+    Your better fingerprint has already seen the places of step 4. A fair test needs places it has not seen.
+
+    ✏️ Enter a new place with the same kind of change, and a new control. You need sources for both.
+    """)
+    return
+
+
+@app.cell
+def _():
+    # Two places that you have not used before. Change these lines.
+    PLACE_4 = None   # same kind of change:  dict(name="...", centre=(longitude, latitude), before=2020, after=2022)
+    PLACE_5 = None   # new control:          dict(name="...", centre=(longitude, latitude), before=2020, after=2022)
+    return (PLACE_4, PLACE_5,)
+
+
+@app.cell(hide_code=True)
+def _(PLACE_1, PLACE_2, PLACE_3, PLACE_4, PLACE_5, SIZE_KM, YEARS, load_place, mo):
+    # Load the two new places
+    NEW, _msg = [], []
+    _used = {tuple(_p["centre"]) for _p in (PLACE_1, PLACE_2, PLACE_3) if _p}
+    for _label, _p in (("New place", PLACE_4), ("New control", PLACE_5)):
+        if _p is None:
+            _msg.append(f"{_label}: not entered yet.")
+            continue
+        if tuple(_p["centre"]) in _used:
+            _msg.append(f"{_label}: you have already used this place.")
+            continue
+        if not (_p["before"] in YEARS and _p["after"] in YEARS and _p["before"] < _p["after"]):
+            _msg.append(f"{_label}: both years must be between 2018 and 2025, and `before` must be earlier than `after`.")
+            continue
+        _data = load_place(_p["centre"], [_p["before"], _p["after"]], SIZE_KM)
+        if _data["empty"]:
+            _msg.append(f"{_label}: there are no embeddings here for {_data['empty']}.")
+            continue
+        NEW.append((_label, _p, _data))
+        _msg.append(f"{_label}: {_p['name']} is loaded.")
+    mo.md("\n\n".join(_msg))
+    return (NEW,)
+
+
+@app.cell(hide_code=True)
+def _(answers, mo):
+    # Text boxes for your third prediction
+    ans_61 = answers(("6.1", "Your idea. What is different in the better fingerprint, and why should it help?"),
+                     ("6.2", "Your two new places and the sources for both"),
+                     ("6.3", "What will be different from the first fingerprint, in the new place and in the new control?"))
+    save_extra = mo.ui.run_button(label="Save my prediction")
+    mo.vstack(list(ans_61.values()) + [save_extra])
+    return (ans_61, save_extra,)
+
+
+@app.cell(hide_code=True)
+def _(BETTER, NEW, ans_61, mo, save_extra, saved_prediction):
+    # Save the third prediction
+    mo.stop(BETTER is None or len(NEW) < 2, mo.md("First finish your code in 6.1 and enter two new places in 6.2."))
+    _tag = "extra " + " ".join(f"{_p['centre'][0]}_{_p['centre'][1]}_{_p['before']}_{_p['after']}" for _, _p, _d in NEW)
+    PREDICTION_3, _out = saved_prediction(_tag, " and ".join(_p["name"] for _, _p, _d in NEW), ans_61.value, save_extra.value)
+    _out
+    return (PREDICTION_3,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 6.3 Is it really better?
+
+    A good fingerprint matches in the new place and does not match in the new control. The threshold and the match line are the ones you chose in 4.5. Do not change them now, or the test is not fair any more.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(BETTER, FINGERPRINT, NEW, PREDICTION_3, change_vectors, difference, match_line, minus_typical, mo, my_match, np, plt, search_threshold, show):
+    # Compare both fingerprints in the two new places
+    mo.stop(PREDICTION_3 is None, mo.md("Save your prediction in 6.2 first."))
+    _fig, _ax = plt.subplots(2, 4, figsize=(15, 8), layout="constrained")
+    _cm = plt.get_cmap("RdYlGn").copy(); _cm.set_bad("0.85")
+    _lines = []
+    for _row, (_label, _p, _d) in zip(_ax, NEW):
+        _change = change_vectors(_d["emb"][_p["before"]], _d["emb"][_p["after"]], minus_typical.value)[0]
+        _on = np.nan_to_num(difference(_d["emb"][_p["before"]], _d["emb"][_p["after"]])) > search_threshold.value
+        for _a, _y in zip(_row, (_p["before"], _p["after"])):
+            if _y in _d["img"]:
+                _a.imshow(_d["img"][_y], interpolation="nearest")
+            _a.set_title(f"{_label}, {_y}")
+        _share = []
+        for _a, _f, _t in zip(_row[2:], (FINGERPRINT, BETTER), ("First fingerprint", "Better fingerprint")):
+            _match = np.where(_on, my_match(_change, _f), np.nan)
+            _im = _a.imshow(_match, cmap=_cm, vmin=-1, vmax=1, interpolation="nearest"); _a.set_title(_t)
+            _share.append(int((np.nan_to_num(_match, nan=-2) >= match_line.value).sum()))
+        _fig.colorbar(_im, ax=_row[3], shrink=0.8)
+        for _a in _row:
+            _a.set_xticks([]); _a.set_yticks([])
+        _n = int(_on.sum())
+        _lines.append(f"| {_label}, {_p['name']} | {_n / 100:.0f} | {_share[0] / 100:.0f} ha ({100 * _share[0] / max(_n, 1):.0f} %) | {_share[1] / 100:.0f} ha ({100 * _share[1] / max(_n, 1):.0f} %) |")
+    mo.vstack([show(_fig, photo=True),
+               mo.md("| Place | changed (ha) | match, first fingerprint | match, better fingerprint |\n|:---|:---|:---|:---|\n" + "\n".join(_lines))])
+    return
+
+
+@app.cell(hide_code=True)
+def _(answers, mo):
+    # Text boxes for your answers
+    ans_6 = answers(("6.4", "Is your new fingerprint better? Use the numbers of both places."),
+                    ("6.5", "Why did it work, or why not? What would you try next?"))
+    mo.vstack(list(ans_6.values()))
+    return (ans_6,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    Your fingerprint does not have to be better to get the better grade. A fair test and a good explanation count.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## Before you hand in
     """)
     return
@@ -1011,7 +1191,7 @@ def _(mo):
     mo.md(r"""
     You hand in two files on Blackboard.
 
-    * **One page (PDF)** with your predictions, the change map with your own judgement, the search in the second place, your counterexample and your explanation. Somebody who does not know your place should understand it in three minutes. Right-click a figure to copy it, and mark in at least one figure by hand what the reader should see.
+    * **One page (PDF)** with your predictions, the change map with your own judgement, the search in the second place, your counterexample and your explanation. Somebody who does not know your place should understand it in three minutes. Right-click a figure to copy it, and mark in at least one figure by hand what the reader should see. If you did the extra task, add a second page for it.
     * **Your notebook (HTML)** with all figures. Click the button below. The notebook runs once more in the background, which takes a minute or two.
     """)
     return
