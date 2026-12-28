@@ -1054,6 +1054,124 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
+    ### 4.5 Your film of the factory
+
+    All years in one film. On the left you see what the satellite saw, on the right what the embedding made of it. The bars at the bottom use your box and your threshold from 3.2.
+
+    ✏️ Choose what the right side shows and how close you want to be. Watch the film twice, first the factory and then only the fields around it. Do their colours stay the same?
+
+    There is one satellite image and one embedding per year. The soft change between two years is only blended for the film.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo, setting, store):
+    # Menus for the film
+    film_right = mo.ui.dropdown(["embedding", "changed area, by year"], value=setting("film_right", "embedding", ["embedding", "changed area, by year"]), label="right side", on_change=store("film_right"))
+    film_zoom = mo.ui.dropdown(["whole map", "close to the factory"], value=setting("film_zoom", "whole map", ["whole map", "close to the factory"]), label="view", on_change=store("film_zoom"))
+    mo.hstack([film_right, film_zoom], justify="start", gap=2)
+    return (film_right, film_zoom,)
+
+
+@app.cell(hide_code=True)
+def _(CENTRE_COL, CENTRE_ROW, DIFF, EMB_RGB, EVENT_YEAR, H, IMG, IMG_DAY, W, YEARS, box_cols, box_rows, film_right, film_zoom, io, mo, np, plt, site_threshold):
+    # Make the film
+    import base64 as _b64
+    from matplotlib import font_manager as _fm
+    from PIL import Image as _Image, ImageDraw as _Draw, ImageFont as _Font
+
+    _base = EVENT_YEAR - 1                                       # the last year before the clearing
+    _font = {_s: _Font.truetype(_fm.findfont(_fm.FontProperties(family="DejaVu Sans", weight="bold" if _s > 20 else "normal")), _s) for _s in (13, 15, 34)}
+    _P, _G, _TOP, _LOW = 440, 20, 84, 118                        # size of one picture, gap, space above and below
+    _WIDE, _HIGH = 2 * _P + 3 * _G, _TOP + _P + _LOW
+    _INK, _DIM, _BACK, _HOT = (240, 240, 240), (150, 158, 168), (16, 20, 26), (255, 140, 40)
+
+    # the part of the map that is shown, always a square
+    _half = min(H, W) // 2 if film_zoom.value == "whole map" else min(H, W) // 4
+    _r0 = int(np.clip(CENTRE_ROW - _half, 0, H - 2 * _half)); _c0 = int(np.clip(CENTRE_COL - _half, 0, W - 2 * _half))
+    _cut = lambda _x: _x[_r0:_r0 + 2 * _half, _c0:_c0 + 2 * _half]
+
+    # changed area inside your box, and the first year in which every pixel is marked
+    _box = np.zeros((H, W), bool)
+    _box[box_rows.value[0]:box_rows.value[1], box_cols.value[0]:box_cols.value[1]] = True
+    _mark = {_y: (np.nan_to_num(DIFF[(_base, _y)]) > site_threshold.value) & _box if _y > _base else np.zeros((H, W), bool) for _y in YEARS}
+    _ha = {_y: float(_m.sum() / 100) for _y, _m in _mark.items()}
+    _first = np.zeros((H, W), int)
+    for _y in YEARS[::-1]:
+        _first[_mark[_y]] = _y
+    _later = [_y for _y in YEARS if _y > _base]
+    _tone = {_y: (np.array(plt.get_cmap("plasma")(0.38 + 0.57 * _i / (len(_later) - 1))[:3]) * 255) for _i, _y in enumerate(_later)}
+
+
+    def _sides(year):
+        """Left and right picture of one year."""
+        _sat = IMG.get(year, np.full((H, W, 3), 70, np.uint8))
+        if film_right.value == "embedding":
+            _right = (EMB_RGB[year] * 255).astype(np.uint8)
+        else:
+            _grey = IMG[_base] if _base in IMG else np.full((H, W, 3), 90, np.uint8)
+            _right = np.repeat((20 + 0.45 * _grey.mean(-1))[..., None], 3, -1)
+            for _y in _later:
+                if _y <= year:
+                    _right[(_first == _y) & _mark[year]] = _tone[_y]
+            _right = _right.astype(np.uint8)
+        return (_Image.fromarray(_cut(_sat)).resize((_P, _P), _Image.LANCZOS), _Image.fromarray(_cut(_right)).resize((_P, _P), _Image.NEAREST))
+
+
+    _PIC = {_y: _sides(_y) for _y in YEARS}
+    _top_ha = max(max(_ha.values()), 1)
+
+
+    def _frame(year, after, t):
+        """One picture of the film. t goes from 0 (year) to 1 (the year after it)."""
+        _f = _Image.new("RGB", (_WIDE, _HIGH), _BACK); _d = _Draw.Draw(_f)
+        for _i, _x in enumerate((_G, 2 * _G + _P)):
+            _f.paste(_Image.blend(_PIC[year][_i], _PIC[after][_i], t) if t else _PIC[year][_i], (_x, _TOP))
+        _now = after if t > 0.5 else year
+        _d.text((_G, 16), str(_now), font=_font[34], fill=_INK)
+        _d.text((_G, 60), f"Sentinel-2, {IMG_DAY.get(str(_now), 'no image')}", font=_font[15], fill=_DIM)
+        _d.text((2 * _G + _P, 60), "TESSERA embedding" if film_right.value == "embedding" else "changed area, colour = first year", font=_font[15], fill=_DIM)
+        _d.text((_WIDE - _G, 24), f"{(1 - t) * _ha[year] + t * _ha[after]:.0f} ha changed since {_base}", font=_font[15], fill=_HOT, anchor="ra")
+        _step, _y0 = (_WIDE - 2 * _G) / len(YEARS), _HIGH - 32      # the bars
+        for _i, _y in enumerate(YEARS):
+            _x = _G + _i * _step
+            _grow = 1 if _y <= year else t if _y == after else 0
+            _h = 66 * _ha[_y] / _top_ha * _grow
+            _colour = (50, 56, 64) if not _grow else _HOT if _y == _now else (120, 78, 40)
+            if film_right.value != "embedding" and _grow and _y in _tone:
+                _colour = tuple(int(_v) for _v in _tone[_y])     # the bars are the legend of the map
+            _d.rectangle((_x + 4, _y0 - _h - 2, _x + _step - 4, _y0), fill=_colour)
+            _d.text((_x + _step / 2, _y0 + 8), str(_y), font=_font[13], fill=_INK if _y == _now else _DIM, anchor="ma")
+        return _f
+
+
+    _film, _time = [], []
+    for _i, _y in enumerate(YEARS):
+        _film.append(_frame(_y, _y, 0)); _time.append(2600 if _i == len(YEARS) - 1 else 1200)
+        if _i < len(YEARS) - 1:
+            for _t in (0.2, 0.4, 0.6, 0.8):
+                _film.append(_frame(_y, YEARS[_i + 1], _t)); _time.append(80)
+    _buf = io.BytesIO()
+    _film[0].save(_buf, "WEBP", save_all=True, append_images=_film[1:], duration=_time, loop=0, quality=72, method=2)   # small version for the notebook
+
+
+    def _gif():
+        """The film as GIF, made when you click the button."""
+        _small = [_x.quantize(128, dither=_Image.Dither.NONE) for _x in _film]
+        _out = io.BytesIO()
+        _small[0].save(_out, "GIF", save_all=True, append_images=_small[1:], duration=_time, loop=0, disposal=1)
+        return _out.getvalue()
+
+
+    mo.vstack([mo.Html(f'<img alt="Film of the factory area from {YEARS[0]} to {YEARS[-1]}" style="width:100%;max-width:{_WIDE}px" src="data:image/webp;base64,{_b64.b64encode(_buf.getvalue()).decode()}">'),
+               mo.download(data=_gif, filename="gruenheide_2018_2025.gif", mimetype="image/gif", label="Download the film as GIF")])
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
     ## Part 5 Changes caused by the satellites, not by the ground
 
     ⏱️ This part is extra. If you are short of time, go to the summary and export your notebook.

@@ -18,7 +18,7 @@ Read NDVI curves, build your own feature space, then explore a learned embedding
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/MandLisa/Teaching_DE_BigEarthData/blob/main/TESSERA_change_colab_launcher.ipynb)
 
-Compare TESSERA embeddings from 2018 to 2025 at a building site near Berlin. Measure change with the cosine similarity, make a change map, check the area against reported numbers and find out the year.
+Compare TESSERA embeddings from 2018 to 2025 at a building site near Berlin. Measure change with the cosine similarity, make a change map, check the area against reported numbers and find out the year. At the end you make a short film of the site and download it as a GIF.
 
 **Follow a change of your choice** · assignment
 
