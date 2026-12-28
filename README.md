@@ -74,3 +74,6 @@ This is a teaching setup. The published TESSERA embeddings use Sentinel-1 *and* 
 
 Contains modified Copernicus Sentinel data (2018 to 2025).
 
+## Contact
+
+Lisa Mandl, Z_GIS, University of Salzburg

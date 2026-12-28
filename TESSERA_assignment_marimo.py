@@ -20,11 +20,12 @@ def _(mo):
     |:---|:---|:---|
     | 1 Choose | a place, and a source that says what happened and when | 1 h |
     | 2 Predict | write down what you expect before you see the embeddings | ½ h |
-    | 3 Test | change map, curve over the years, three places checked by eye | 1½ h |
-    | 4 Search | look for the same kind of change in a second place (new) | 2 h |
-    | 5 Explain | what fits your prediction, what does not, and why | 1 h |
+    | 3 Test | judge 20 points by eye, then compare them with the change map | 1½ h |
+    | 4 Search | write the code for the fingerprint, and look for the same kind of change in a second place | 2 h |
+    | 5 Explain | what fits your predictions, what does not, and why | ½ h |
 
-    Run the cells from top to bottom with ▶ or Shift + Enter. ✏️ marks a task and 💬 a question. You only change the two cells with your places. Everything else works with menus and sliders.
+    Run the cells from top to bottom with ▶ or Shift + Enter. ✏️ marks a task and 💬 a question. You change three cells yourself, two with your places and one with a few lines of code. Everything else works with menus and sliders.
+    The answers have to come from your own places and your own eyes. An AI tool has not seen them.
     Colab deletes everything when the session ends. At the end of every working day, run cell 3 in the launcher tab. It downloads a backup, and the launcher explains how to continue with it.
     """)
     return
@@ -291,29 +292,36 @@ def _(answers, mo):
 
 
 @app.cell(hide_code=True)
-def _(PLACE_1, PLACE_TAG, ans_2, datetime, json, mo, save_prediction):
-    # Save the prediction with date and time. Every place has its own prediction.
-    try:
-        with open("assignment_prediction.json", encoding="utf8") as _f:
-            _all = json.load(_f)
-    except (OSError, ValueError):
-        _all = {}
-    _text = {_k: _v.strip() for _k, _v in ans_2.value.items()}
-    _note = ""
-    if save_prediction.value and PLACE_TAG not in _all:
-        if all(_text.values()):
-            _all[PLACE_TAG] = dict(time=f"{datetime.datetime.now(datetime.timezone.utc):%d %B %Y, %H:%M} UTC", place=PLACE_1["name"], text=_text)
-            with open("assignment_prediction.json", "w", encoding="utf8") as _f:
-                json.dump(_all, _f, indent=1, ensure_ascii=False)
-        else:
-            _note = "Please answer all four questions first."
-    PREDICTION = _all.get(PLACE_TAG)
-    if PREDICTION:
-        _out = mo.md(f"**Your prediction for {PREDICTION['place']}, saved on {PREDICTION['time']}**\n\n"
-                     + "\n".join(f"* {_k}  {_v}" for _k, _v in PREDICTION["text"].items())
-                     + "\n\nIt stays as it is, also if you change the text boxes above.")
-    else:
-        _out = mo.md(_note or "No prediction saved yet.")
+def _(datetime, json, mo):
+    # Predictions are saved with date and time and cannot be changed afterwards
+    def saved_prediction(key, place, boxes, clicked):
+        """Returns the saved prediction (or None) and what to show."""
+        try:
+            with open("assignment_prediction.json", encoding="utf8") as _f:
+                _all = json.load(_f)
+        except (OSError, ValueError):
+            _all = {}
+        _text, _note = {_k: _v.strip() for _k, _v in boxes.items()}, "No prediction saved yet."
+        if clicked and key not in _all:
+            if all(_text.values()):
+                _all[key] = dict(time=f"{datetime.datetime.now(datetime.timezone.utc):%d %B %Y, %H:%M} UTC", place=place, text=_text)
+                with open("assignment_prediction.json", "w", encoding="utf8") as _f:
+                    json.dump(_all, _f, indent=1, ensure_ascii=False)
+            else:
+                _note = "Please answer all questions first."
+        _saved = _all.get(key)
+        if not _saved:
+            return None, mo.md(_note)
+        return _saved, mo.md(f"**Your prediction for {_saved['place']}, saved on {_saved['time']}**\n\n"
+                             + "\n".join(f"* {_k}  {_v}" for _k, _v in _saved["text"].items())
+                             + "\n\nIt stays as it is, also if you change the text boxes above.")
+    return (saved_prediction,)
+
+
+@app.cell(hide_code=True)
+def _(PLACE_1, PLACE_TAG, ans_2, save_prediction, saved_prediction):
+    # Save the prediction. Every place has its own prediction.
+    PREDICTION, _out = saved_prediction(PLACE_TAG, PLACE_1["name"], ans_2.value, save_prediction.value)
     _out
     return (PREDICTION,)
 
@@ -405,6 +413,7 @@ def _(PLACE_1, PREDICTION, SIZE_KM, YEARS, difference, load_place, mo):
     _p = load_place(PLACE_1["centre"], YEARS, SIZE_KM)
     mo.stop(bool(_p["empty"]), mo.md(f"There are no embeddings here for {_p['empty']}. Is it open water? Choose another place in step 1."))
     EMB, IMG, IMG_DAY, H, W, CENTRE_ROW, CENTRE_COL = _p["emb"], _p["img"], _p["day"], _p["h"], _p["w"], _p["row"], _p["col"]
+    mo.stop(not {PLACE_1["before"], PLACE_1["after"]} <= set(IMG), mo.md("There is no satellite image for one of your two years. Run this cell again, or choose another year."))
     DIFF = {(_a, _b): difference(EMB[_a], EMB[_b]) for _i, _a in enumerate(YEARS) for _b in YEARS[_i + 1:]}   # every pair of years
 
 
@@ -423,74 +432,135 @@ def _(PLACE_1, PREDICTION, SIZE_KM, YEARS, difference, load_place, mo):
 
 
 @app.cell(hide_code=True)
-def _(EMB, H, PCA, W, YEARS, np):
-    # Colours for the embeddings, the same for all years
-    _all = np.concatenate([EMB[_y].reshape(-1, 128)[::23] for _y in YEARS]).astype(np.float32)
-    _all = _all[np.isfinite(_all).all(-1)]
-    _pca = PCA(3, random_state=0).fit(_all)
-    _lo, _hi = np.percentile(_pca.transform(_all), [2, 98], axis=0)
-    EMB_RGB = {}
-    for _y in YEARS:
-        _ok = np.isfinite(EMB[_y]).all(-1)
-        _rgb = np.ones((H, W, 3), np.float32)
-        _rgb[_ok] = np.clip((_pca.transform(EMB[_y][_ok].astype(np.float32)) - _lo) / (_hi - _lo), 0, 1)
-        EMB_RGB[_y] = _rgb
-    return (EMB_RGB,)
-
-
-@app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 3.1 Change map
+    ### 3.1 Your own judgement first
 
-    ✏️ Compare the year before with the year after your change. Move the threshold until your change stands out from its surroundings.
+    A map can only be checked with something that does not come from the map. So you make your own reference before you see any result.
+
+    ✏️ The notebook has chosen 20 points in your area. For each point you see the satellite image before and after. Did the land surface at the marked pixel change? Choose "cannot tell" if you are really not sure, but not more than five times.
+    Only look at the images. The change map in 3.2 appears when you have judged all 20 points.
     """)
     return
 
 
 @app.cell(hide_code=True)
-def _(EVENT_YEAR, PLACE_1, PLACE_TAG, YEARS, mo, setting, store, year_menu):
-    # Menus for the two years and the threshold
-    year_a = year_menu(f"year_a_{PLACE_TAG}_{EVENT_YEAR}", YEARS[:-1], PLACE_1["before"], "from")
-    year_b = year_menu(f"year_b_{PLACE_TAG}_{EVENT_YEAR}", YEARS[1:], PLACE_1["after"], "to")
-    threshold = mo.ui.slider(0.05, 1.0, step=0.05, value=setting("threshold", 0.2), label="threshold", show_value=True, on_change=store("threshold"))
-    mo.hstack([year_a, year_b, threshold], justify="start", gap=2)
-    return (threshold, year_a, year_b,)
+def _(DIFF, H, IMG, PLACE_1, W, mark, mo, np, plt, show):
+    # 20 points, always the same ones for your place
+    _a, _b = PLACE_1["before"], PLACE_1["after"]
+    D_EMB = np.nan_to_num(DIFF[(_a, _b)])
+    _inside = np.zeros((H, W), bool)
+    _inside[16:H - 16, 16:W - 16] = True
+    _inside &= np.isfinite(DIFF[(_a, _b)])
+    _mid, _high = np.percentile(D_EMB[_inside], [75, 95])
+    _rng = np.random.default_rng(int(abs(PLACE_1["centre"][0] * 1e4)) + int(abs(PLACE_1["centre"][1] * 1e4)) + _a + _b)
+    _chosen = []
+    for _group, _number in ((D_EMB > _high, 8), ((D_EMB > _mid) & (D_EMB <= _high), 6), (D_EMB <= _mid, 6)):
+        _rc = _rng.permutation(np.argwhere(_group & _inside))
+        _k = 0
+        for _p in _rc:                                            # points should not lie next to each other
+            if _k < _number and all(np.hypot(*(_p - _q)) > 8 for _q in _chosen):
+                _chosen.append(_p)
+                _k += 1
+    for _p in _rng.permutation(np.argwhere(_inside))[:2000]:      # fill up if a group was too small
+        if len(_chosen) < 20 and all(np.hypot(*(_p - _q)) > 8 for _q in _chosen):
+            _chosen.append(_p)
+    POINTS = [tuple(int(_v) for _v in _chosen[_i]) for _i in _rng.permutation(len(_chosen))]
+
+    _fig, _ax = plt.subplots(5, 8, figsize=(14, 9.6), layout="constrained")
+    for _i, (_r, _c) in enumerate(POINTS):
+        for _j, _y in enumerate((_a, _b)):
+            _x = _ax[_i // 4, 2 * (_i % 4) + _j]
+            _x.imshow(IMG[_y][_r - 15:_r + 16, _c - 15:_c + 16], interpolation="nearest")
+            mark(_x, 15, 15)
+            _x.set_title(f"{_i + 1}   {_y}" if _j == 0 else f"{_y}", loc="left", fontweight="bold" if _j == 0 else "normal", fontsize=11)
+            _x.axis("off")
+    mo.vstack([show(_fig, photo=True), mo.md("Each image is about 300 m wide. The marked pixel is in the middle.")])
+    return (D_EMB, POINTS,)
 
 
 @app.cell(hide_code=True)
-def _(DIFF, EMB_RGB, H, IMG, W, mo, np, photo, plt, show, threshold, year_a, year_b):
-    # Satellite images, embeddings and change map for the two years
-    mo.stop(year_a.value >= year_b.value, mo.md("The second year must be later than the first year."))
-    _d = DIFF[(year_a.value, year_b.value)]
-    _changed = np.nan_to_num(_d) > threshold.value
-    _fig, _ax = plt.subplots(2, 3, figsize=(14, 8.9), layout="constrained")
-    for _k, _y in enumerate((year_a.value, year_b.value)):
-        photo(_ax[0, _k], _y)
-        _ax[1, _k].imshow(EMB_RGB[_y], interpolation="nearest")
-        _ax[1, _k].set_title(f"Embedding {_y}")
-    _im = _ax[0, 2].imshow(_d, cmap="magma", vmin=0, vmax=0.8, interpolation="nearest")
-    _ax[0, 2].set_title("Difference of the embeddings")
-    _fig.colorbar(_im, ax=_ax[0, 2], shrink=0.85, extend="max").set_label("low = similar, high = different")
-    _back = IMG[year_b.value].mean(-1) / 255 if year_b.value in IMG else np.full((H, W), 0.5)
-    _over = np.repeat((0.25 + 0.6 * _back)[..., None], 3, -1)
-    _over[_changed] = [1.0, 0.85, 0.1]
-    _ax[1, 2].imshow(_over, interpolation="nearest")
-    _ax[1, 2].set_title(f"Yellow: difference above {threshold.value:.2f}")
-    for _a in _ax.ravel():
-        _a.tick_params(labelsize=8)
-    for _a in _ax[1]:
-        _a.set_xlabel("column", fontsize=9)
-    for _a in _ax[:, 0]:
-        _a.set_ylabel("row", fontsize=9)
-    mo.vstack([show(_fig, photo=True), mo.md(f"Above the threshold are {_changed.sum() / 100:.0f} ha of {H * W / 100:.0f} ha (one pixel is 0.01 ha).")])
+def _(PLACE_1, PLACE_TAG, POINTS, SAVED_ANSWERS, WORKBOOK, mo, save_answer):
+    # Menus for your judgement
+    _key = f"Points {PLACE_TAG} {PLACE_1['before']}-{PLACE_1['after']}"
+    _rows = [f"Point {_i + 1}" for _i in range(len(POINTS))]
+    WORKBOOK[_key] = dict(kind="table", label="My judgement of the 20 points", rows=_rows, cols=["judgement"], corner="")
+    _options = ["changed", "not changed", "cannot tell"]
+    judgement = mo.ui.dictionary({_r: mo.ui.dropdown(_options, value=SAVED_ANSWERS.get(f"{_key} | {_r} | judgement") if SAVED_ANSWERS.get(f"{_key} | {_r} | judgement") in _options else None,
+                                                     label=_r.replace("Point ", ""), on_change=lambda _v, _k=f"{_key} | {_r} | judgement": save_answer(_k, _v or "")) for _r in _rows})
+    mo.vstack([mo.hstack([judgement[_r] for _r in _rows[_i:_i + 4]], justify="start", gap=2, widths="equal") for _i in range(0, len(_rows), 4)])
+    return (judgement,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 3.2 The change map
+
+    ✏️ Move the threshold until your change stands out and the rest of the map stays calm.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(mo, setting, store):
+    # Slider for the threshold
+    threshold = mo.ui.slider(0.05, 1.0, step=0.05, value=setting("threshold", 0.2), label="threshold", show_value=True, on_change=store("threshold"))
+    threshold
+    return (threshold,)
+
+
+@app.cell(hide_code=True)
+def _(D_EMB, IMG, PLACE_1, judgement, mo, np, photo, plt, show, threshold):
+    # Change map
+    _open = [_k for _k, _v in judgement.value.items() if not _v]
+    mo.stop(bool(_open), mo.md(f"Judge all 20 points in 3.1 first. Still open: {', '.join(_k.replace('Point ', '') for _k in _open)}."))
+    MARK_EMB = D_EMB > threshold.value
+    _fig, _ax = plt.subplots(2, 2, figsize=(11, 10), layout="constrained")
+    photo(_ax[0, 0], PLACE_1["before"]); photo(_ax[0, 1], PLACE_1["after"])
+    _im = _ax[1, 0].imshow(D_EMB, cmap="magma", vmin=0, vmax=0.8, interpolation="nearest"); _ax[1, 0].set_title("Difference of the embeddings")
+    _fig.colorbar(_im, ax=_ax[1, 0], shrink=0.85, extend="max")
+    _back = np.repeat((0.25 + 0.6 * IMG[PLACE_1["after"]].mean(-1) / 255)[..., None], 3, -1)
+    _back[MARK_EMB] = (0.90, 0.40, 0.10)
+    _ax[1, 1].imshow(_back, interpolation="nearest"); _ax[1, 1].set_title(f"Marked as changed, {MARK_EMB.sum() / 100:.0f} ha")
+    for _x in _ax.flat:
+        _x.tick_params(labelsize=8)
+    show(_fig, photo=True)
+    return (MARK_EMB,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 3.3 Who was right?
+
+    Now the change map is compared with your own judgement. Eight of the 20 points had a very high difference, six a medium one and six a low one. Points you could not judge are left out.
+    Points with a high difference were chosen more often than their area would suggest. So the numbers are not the accuracy of the whole map.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(D_EMB, MARK_EMB, POINTS, judgement, mo):
+    # Your judgement against the change map
+    _j = [judgement.value[f"Point {_i + 1}"] for _i in range(len(POINTS))]
+    _use = [_i for _i, _v in enumerate(_j) if _v != "cannot tell"]
+    _map = [bool(MARK_EMB[_p]) for _p in POINTS]
+    _right = sum(_map[_i] == (_j[_i] == "changed") for _i in _use)
+    _sign = lambda _i: ("changed" if _map[_i] else "not changed") + ("" if _i not in _use or _map[_i] == (_j[_i] == "changed") else " ❌")
+    mo.vstack([mo.md(f"The change map agrees with you in **{_right} of {len(_use)}** points."
+                     + (" You could not judge more than five points. Look at them again, or choose a place with clearer images." if len(_j) - len(_use) > 5 else "")),
+               mo.md("| Point | row, column | your eyes | change map | difference |\n|:---|:---|:---|:---|:---|\n"
+                     + "\n".join(f"| {_i + 1} | {POINTS[_i][0]}, {POINTS[_i][1]} | {_j[_i]} | {_sign(_i)} | {D_EMB[POINTS[_i]]:.2f} |" for _i in range(len(POINTS))))])
     return
 
 
 @app.cell(hide_code=True)
 def _(answers, mo):
-    # Text box for your answer
-    ans_31 = answers(("3.1", "Which threshold did you choose, and why?"))
+    # Text boxes for your answers
+    ans_31 = answers(("3.1", "Choose one point where the change map and your eyes disagree. What do you see there, and who is right? Give the number of the point. If there is none, take the point that was hardest to judge."),
+                     ("3.2", "Move the threshold up and down. How does the agreement change, and which mistakes do you get at both ends?"),
+                     ("3.3", "You have seen one summer day per year, the embedding the whole year. At which of your points could this matter?"))
     mo.vstack(list(ans_31.values()))
     return (ans_31,)
 
@@ -498,7 +568,7 @@ def _(answers, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 3.2 Curve over the years
+    ### 3.4 Curve over the years
 
     ✏️ Move the two sliders to a pixel in the middle of your change. It is used again in step 4. The figures are the same as in the hands-on. Figure A compares every year with 2018, figure B with the year before.
     """)
@@ -506,8 +576,9 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(CENTRE_COL, CENTRE_ROW, H, PLACE_TAG, W, mo, setting, store):
+def _(CENTRE_COL, CENTRE_ROW, H, MARK_EMB, PLACE_TAG, W, mo, setting, store):
     # Sliders for your place
+    mo.stop(MARK_EMB is None)          # only after the judgement in 3.1
     row = mo.ui.slider(1, H - 2, value=max(1, min(H - 2, setting(f"row_{PLACE_TAG}", CENTRE_ROW))), label="row", show_value=True, full_width=True, on_change=store(f"row_{PLACE_TAG}"))
     col = mo.ui.slider(1, W - 2, value=max(1, min(W - 2, setting(f"col_{PLACE_TAG}", CENTRE_COL))), label="column", show_value=True, full_width=True, on_change=store(f"col_{PLACE_TAG}"))
     mo.vstack([row, col])
@@ -570,30 +641,9 @@ def _(DIFF, EVENT_YEAR, ORANGE, YEARS, col, mo, np, plt, row, show):
 @app.cell(hide_code=True)
 def _(answers, mo):
     # Text box for your answer
-    ans_32 = answers(("3.2", "In which year does the curve jump, or how does it change over time? Does it stay above the grey area?"))
+    ans_32 = answers(("3.4", "In which year does the curve jump, or how does it change over time? Does it stay above the grey area?"))
     mo.vstack(list(ans_32.values()))
     return (ans_32,)
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ### 3.3 Three places checked by eye
-
-    ✏️ Choose three places in the change map from 3.1. Take one with a strong change, one with a small change and one that surprises you. Look at them in both satellite images.
-    At least one of them should show a difference that is not your change.
-    """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(answer_grid, grid_layout, mo):
-    # Table for your three places
-    _rows = ["Strong change", "Small change", "Surprise"]
-    _cols = ["row, column", "what do the images show?", "is it your change? if not, what is it?"]
-    grid_places = answer_grid("Table 3.3", _rows, _cols, label="Three places checked by eye")
-    mo.vstack([mo.md("✏️ Your three places"), grid_layout(grid_places, "Table 3.3", _rows, _cols)])
-    return (grid_places,)
 
 
 @app.cell(hide_code=True)
@@ -603,11 +653,72 @@ def _(mo):
 
     This step is new. Until now you asked how much a pixel changed, and the answer was one number. Now you ask **in which way** it changed.
 
-    ### 4.1 The fingerprint of your change
+    ### 4.1 Write the code for the fingerprint
 
-    For every pixel we subtract the embedding before from the embedding after. This gives 128 numbers that describe the change itself. The mean over some pixels of your change is its fingerprint.
+    For a pixel, we subtract the embedding before from the embedding after. This gives 128 numbers that describe the change itself. The mean over some pixels of your change is its **fingerprint**.
+    Later we compare the change of every pixel in another place with this fingerprint. The measure is the cosine similarity that you know from the hands-on, only now it does not compare two embeddings but two changes.
 
-    ✏️ The fingerprint is taken around the pixel you chose in 3.2, from the pixels above the threshold of 3.1. Choose how large the window is. It should only contain your change.
+    ✏️ Replace `None` in both functions. One or two lines each are enough. `axis=0` works over the pixels, `axis=-1` over the 128 numbers. The cell below tells you if it works.
+    """)
+    return
+
+
+@app.cell
+def _():
+    # Your code
+    def my_fingerprint(before, after):
+        """before, after: embeddings of the chosen pixels, shape (number of pixels, 128).
+        Returns 128 numbers, after minus before, averaged over the pixels."""
+        return None
+
+
+    def my_match(change, fingerprint):
+        """change: shape (rows, columns, 128). fingerprint: 128 numbers.
+        Returns the cosine similarity of every pixel with the fingerprint, shape (rows, columns)."""
+        return None
+    return (my_fingerprint, my_match,)
+
+
+@app.cell(hide_code=True)
+def _(difference, mo, my_fingerprint, my_match, np):
+    # Test your code with small random data
+    _rng = np.random.default_rng(3)
+    _b, _a, _c = _rng.normal(size=(40, 128)), _rng.normal(size=(40, 128)) + 0.5, _rng.normal(size=(6, 7, 128)) * 3
+    _say = []
+    try:
+        _f, _want = my_fingerprint(_b, _a), np.average(_a - _b, axis=0)
+        if _f is None:
+            _say.append("my_fingerprint: still returns None.")
+        elif np.shape(_f) != (128,):
+            _say.append(f"my_fingerprint: the result has the shape {np.shape(_f)}, it should be (128,). Look at the axis.")
+        elif np.allclose(_f, -_want):
+            _say.append("my_fingerprint: the sign is wrong. It is after minus before.")
+        elif not np.allclose(_f, _want):
+            _say.append("my_fingerprint: the shape is right, the numbers are not. Is it the mean of the differences?")
+        _m, _want = my_match(_c, _a[0]), 1 - difference(_c, _a[0])
+        if _m is None:
+            _say.append("my_match: still returns None.")
+        elif np.shape(_m) != (6, 7):
+            _say.append(f"my_match: the result has the shape {np.shape(_m)}, it should be (6, 7). One value per pixel. Look at the axis.")
+        elif np.allclose(_m, 1 - _want):
+            _say.append("my_match: this is the difference. Here we need the similarity.")
+        elif np.abs(_m).max() > 1.001:
+            _say.append("my_match: there are values above 1. Did you divide by both lengths?")
+        elif not np.allclose(_m, _want, atol=1e-4):
+            _say.append("my_match: the shape is right, the numbers are not. Compare with the formula in part 2 of the hands-on.")
+    except Exception as _err:
+        _say.append(f"Your code stops with an error: {type(_err).__name__}, {_err}")
+    CODE_OK = not _say
+    mo.md("✅ Both functions work." if CODE_OK else "\n\n".join(f"⬜ {_t}" for _t in _say))
+    return (CODE_OK,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 4.2 The fingerprint of your change
+
+    ✏️ The fingerprint is taken around the pixel you chose in 3.4, from the pixels above the threshold of 3.2. Choose how large the window is. It should only contain your change.
     """)
     return
 
@@ -622,23 +733,23 @@ def _(mo, setting, store):
 
 
 @app.cell(hide_code=True)
-def _(DIFF, EMB, H, IMG, ORANGE, PLACE_1, W, col, minus_typical, mo, np, plt, row, show, threshold, window):
+def _(CODE_OK, DIFF, EMB, H, IMG, ORANGE, PLACE_1, W, col, minus_typical, mo, my_fingerprint, np, plt, row, show, threshold, window):
     # Calculate the fingerprint
     def change_vectors(before, after, subtract):
-        """After minus before for every pixel, 128 numbers each."""
+        """After minus before for every pixel, 128 numbers each, and the typical change of the map."""
         _d = np.asarray(after, np.float32) - np.asarray(before, np.float32)
-        if subtract:                                             # what almost all pixels have in common, for example a dry year
-            _d = _d - np.nanmedian(_d.reshape(-1, _d.shape[-1])[::7], axis=0)
-        return _d
+        _typical = np.nanmedian(_d.reshape(-1, _d.shape[-1])[::7], axis=0) if subtract else np.zeros(_d.shape[-1], np.float32)
+        return _d - _typical, _typical                           # what almost all pixels have in common, for example a dry year
 
 
-    CHANGE_1 = change_vectors(EMB[PLACE_1["before"]], EMB[PLACE_1["after"]], minus_typical.value)
+    mo.stop(not CODE_OK, mo.md("First finish your code in 4.1."))
+    CHANGE_1, _typical = change_vectors(EMB[PLACE_1["before"]], EMB[PLACE_1["after"]], minus_typical.value)
     _k = window.value // 20                                      # pixels to each side
     _box = np.zeros((H, W), bool)
     _box[max(0, row.value - _k):row.value + _k + 1, max(0, col.value - _k):col.value + _k + 1] = True
     FINGER_PIXELS = _box & (np.nan_to_num(DIFF[(PLACE_1["before"], PLACE_1["after"])]) > threshold.value)
-    mo.stop(FINGER_PIXELS.sum() < 5, mo.md("Fewer than 5 changed pixels in the window. Move the pixel in 3.2, choose a larger window or a lower threshold."))
-    FINGERPRINT = CHANGE_1[FINGER_PIXELS].mean(0)
+    mo.stop(FINGER_PIXELS.sum() < 5, mo.md("Fewer than 5 changed pixels in the window. Move the pixel in 3.4, choose a larger window or a lower threshold."))
+    FINGERPRINT = np.asarray(my_fingerprint(EMB[PLACE_1["before"]][FINGER_PIXELS].astype(np.float32), EMB[PLACE_1["after"]][FINGER_PIXELS].astype(np.float32))) - _typical
 
     _rows = [EMB[PLACE_1["before"]][FINGER_PIXELS].astype(np.float32).mean(0), EMB[PLACE_1["after"]][FINGER_PIXELS].astype(np.float32).mean(0), FINGERPRINT]
     _m = np.abs(_rows).max()
@@ -660,11 +771,11 @@ def _(DIFF, EMB, H, IMG, ORANGE, PLACE_1, W, col, minus_typical, mo, np, plt, ro
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 4.2 Your second place
+    ### 4.3 Your second place and your control
 
     ✏️ Find a second place where the same kind of thing happened. If you studied a forest fire in Portugal, take a forest fire in Greece. You need a source here, too.
 
-    ✏️ Then find a place where something changed for another reason, for example a clearing instead of a fire. It is your control. If the fingerprint also matches there, it does not describe your phenomenon, but something more general such as bare ground.
+    ✏️ Then find a place where something changed for another reason, for example a clearing instead of a fire. It is your control. A good control looks similar at first sight. An airport built on a field is a weak control for a forest fire, a clearing in a forest is a strong one.
 
     Remove the `None` and enter both places in the same way as in step 1.
     """)
@@ -704,9 +815,40 @@ def _(PLACE_2, PLACE_3, SIZE_KM, YEARS, load_place, mo):
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ### 4.3 Does the fingerprint travel?
+    ### 4.4 Predict again
 
-    For every pixel we compare its change with your fingerprint. The measure is the cosine similarity that you know from the hands-on. This time it does not compare two embeddings but two changes.
+    ✏️ Commit yourself before you see the result.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(answers, mo):
+    # Text boxes for your second prediction
+    ans_41 = answers(("4.1", "Your second place, your control, and the sources for both"),
+                     ("4.2", "How well will the fingerprint match in the second place, from 0 (another change) to 1 (the same change)? Why?"),
+                     ("4.3", "And in the control? Why should it be higher or lower?"))
+    save_search = mo.ui.run_button(label="Save my prediction")
+    mo.vstack(list(ans_41.values()) + [save_search])
+    return (ans_41, save_search,)
+
+
+@app.cell(hide_code=True)
+def _(OTHER, ans_41, mo, save_search, saved_prediction):
+    # Save the second prediction
+    mo.stop(len(OTHER) < 2, mo.md("Enter your second place and your control in 4.3 first."))
+    _tag = "search " + " ".join(f"{_p['centre'][0]}_{_p['centre'][1]}_{_p['before']}_{_p['after']}" for _, _p, _d in OTHER)
+    PREDICTION_2, _out = saved_prediction(_tag, " and ".join(_p["name"] for _, _p, _d in OTHER), ans_41.value, save_search.value)
+    _out
+    return (PREDICTION_2,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ### 4.5 Does the fingerprint travel?
+
+    Your function `my_match` now compares the change of every pixel with your fingerprint.
 
     * Close to 1 means that the pixel changed in the same way as your place.
     * Around 0 means that it changed in another way.
@@ -729,16 +871,18 @@ def _(mo, setting, store):
 
 
 @app.cell(hide_code=True)
-def _(CHANGE_1, EMB, FINGERPRINT, H, IMG, OTHER, PLACE_1, W, change_vectors, difference, match_line, minus_typical, mo, np, plt, search_threshold, show):
+def _(CHANGE_1, EMB, FINGERPRINT, H, IMG, OTHER, PLACE_1, PREDICTION_2, W, change_vectors, difference, match_line, minus_typical, mo, my_match, np, plt, search_threshold, show):
     # Compare every pixel with the fingerprint
+    mo.stop(PREDICTION_2 is None, mo.md("Save your prediction in 4.4 first."))
     _places = [("First place", PLACE_1, dict(emb=EMB, img=IMG, h=H, w=W), CHANGE_1)]
-    _places += [(_l, _p, _d, change_vectors(_d["emb"][_p["before"]], _d["emb"][_p["after"]], minus_typical.value)) for _l, _p, _d in OTHER]
+    _places += [(_l, _p, _d, change_vectors(_d["emb"][_p["before"]], _d["emb"][_p["after"]], minus_typical.value)[0]) for _l, _p, _d in OTHER]
     _fig, _ax = plt.subplots(len(_places), 4, figsize=(15, 4 * len(_places)), layout="constrained", squeeze=False)
-    _lines = []
+    _lines, MATCHES = [], {}
     for _row, (_label, _p, _d, _change) in zip(_ax, _places):
         _diff = difference(_d["emb"][_p["before"]], _d["emb"][_p["after"]])
         _on = np.nan_to_num(_diff) > search_threshold.value
-        _match = np.where(_on, 1 - difference(_change, FINGERPRINT), np.nan)
+        _match = np.where(_on, my_match(_change, FINGERPRINT), np.nan)
+        MATCHES[_label] = (_p, _d, _diff, _match)
         for _a, _y in zip(_row, (_p["before"], _p["after"])):
             if _y in _d["img"]:
                 _a.imshow(_d["img"][_y], interpolation="nearest")
@@ -755,24 +899,64 @@ def _(CHANGE_1, EMB, FINGERPRINT, H, IMG, OTHER, PLACE_1, W, change_vectors, dif
     mo.vstack([show(_fig, photo=True),
                mo.md("| Place | changed (ha) | of these, match (ha) | share | typical match |\n|:---|:---|:---|:---|:---|\n" + "\n".join(_lines)
                      + "\n\nThe first place is only there for comparison. It has to match, because the fingerprint comes from it.")])
+    return (MATCHES,)
+
+
+@app.cell(hide_code=True)
+def _(mo):
+    mo.md(r"""
+    ✏️ Switch on "subtract the typical change of the map" in 4.2 and look again. Weather and missing radar data can shift nearly all pixels of a map in the same direction. If your matches disappear, they had more to do with the year than with your change.
+    """)
     return
 
 
 @app.cell(hide_code=True)
 def _(mo):
     mo.md(r"""
-    ✏️ Switch on "subtract the typical change of the map" in 4.1 and look again. Weather and missing radar data can shift nearly all pixels of a map in the same direction. If your matches disappear, they had more to do with the year than with your change.
+    ### 4.6 Your counterexample
+
+    ✏️ Find one pixel where the fingerprint is wrong. Either it matches although something else happened there, or it does not match although it should. Use the match map in 4.5 to find candidates, and look at them here.
     """)
+    return
+
+
+@app.cell(hide_code=True)
+def _(MATCHES, mo, setting, store):
+    # Menu and sliders for the counterexample
+    where = mo.ui.dropdown(list(MATCHES), value=setting("where", "Second place", list(MATCHES)), label="place", on_change=store("where"))
+    _n = max(_d["h"] for _p, _d, _x, _m in MATCHES.values()); _w = max(_d["w"] for _p, _d, _x, _m in MATCHES.values())
+    ex_row = mo.ui.slider(0, _n - 1, value=min(_n - 1, setting("ex_row", _n // 2)), label="row", show_value=True, full_width=True, on_change=store("ex_row"))
+    ex_col = mo.ui.slider(0, _w - 1, value=min(_w - 1, setting("ex_col", _w // 2)), label="column", show_value=True, full_width=True, on_change=store("ex_col"))
+    mo.vstack([where, ex_row, ex_col])
+    return (ex_col, ex_row, where,)
+
+
+@app.cell(hide_code=True)
+def _(MATCHES, ex_col, ex_row, mark, mo, np, plt, show, where):
+    # Your counterexample in the match map and in both satellite images
+    _p, _d, _diff, _match = MATCHES[where.value]
+    _r, _c = min(ex_row.value, _d["h"] - 1), min(ex_col.value, _d["w"] - 1)
+    _fig, _ax = plt.subplots(1, 3, figsize=(14, 4.8), layout="constrained")
+    _cm = plt.get_cmap("RdYlGn").copy(); _cm.set_bad("0.85")
+    _ax[0].imshow(_match, cmap=_cm, vmin=-1, vmax=1, interpolation="nearest"); mark(_ax[0], _r, _c)
+    _ax[0].set_title(f"Match, {where.value}"); _ax[0].set_xlabel("column"); _ax[0].set_ylabel("row")
+    _r0, _c0 = max(_r - 25, 0), max(_c - 25, 0)
+    for _x, _y in zip(_ax[1:], (_p["before"], _p["after"])):
+        if _y in _d["img"]:
+            _x.imshow(_d["img"][_y][_r0:_r + 26, _c0:_c + 26], interpolation="nearest"); mark(_x, _r - _r0, _c - _c0)
+        _x.set_title(f"{_y}, about 500 m wide"); _x.axis("off")
+    _v = _match[_r, _c]
+    mo.vstack([show(_fig, photo=True), mo.md(f"Row {_r}, column {_c}. Difference {_diff[_r, _c]:.2f}, " + (f"match {_v:.2f}." if np.isfinite(_v) else "below the threshold, so there is no match value."))])
     return
 
 
 @app.cell(hide_code=True)
 def _(answers, mo):
     # Text boxes for your answers
-    ans_4 = answers(("4.1", "Your second place and your source for it"),
-                    ("4.2", "Does the fingerprint find the change in the second place? Where does it fail?"),
-                    ("4.3", "Your control. What changed there, and does the fingerprint match, too? What does this tell you about the fingerprint?"),
-                    ("4.4", "What happens if you subtract the typical change of the map?"))
+    ans_4 = answers(("4.4", "Compare the result with your prediction. Which one was wrong, and what did you not think of?"),
+                    ("4.5", "What does your control tell you? Does the fingerprint describe your change, or something more general?"),
+                    ("4.6", "Your counterexample. What do you see in the images, and why is the fingerprint wrong there?"),
+                    ("4.7", "What happens if you subtract the typical change of the map?"))
     mo.vstack(list(ans_4.values()))
     return (ans_4,)
 
@@ -790,10 +974,10 @@ def _(mo):
 @app.cell(hide_code=True)
 def _(answers, mo):
     # Text boxes for your answers
-    ans_5 = answers(("5.1", "What fits your prediction, and what does not?"),
+    ans_5 = answers(("5.1", "What fits your prediction from step 2, and what does not?"),
                     ("5.2", "What is the reason for the change? Use a second source that does not depend on the embeddings, and give the link."),
                     ("5.3", "Describe one difference in your map that is not your change, and explain it."),
-                    ("5.4", "If you did it again, what would you do differently?"))
+                    ("5.4", "At which point did you change your mind while you worked on this?"))
     mo.vstack(list(ans_5.values()))
     return (ans_5,)
 
@@ -807,15 +991,15 @@ def _(mo):
 
 
 @app.cell(hide_code=True)
-def _(OTHER, PREDICTION, ans_1, ans_4, ans_5, grid_places, mo):
+def _(CODE_OK, PREDICTION, PREDICTION_2, ans_1, ans_31, ans_4, ans_5, judgement, mo):
     # Which parts are still missing?
     _done = lambda _d, *_keys: all(_d.value[_k].strip() for _k in _keys)
-    _check = [("You wrote the prediction first", PREDICTION is not None),
-              ("and compared it honestly with the result (5.1)", _done(ans_5, "5.1")),
+    _check = [("You wrote both predictions first (step 2 and 4.4)", PREDICTION is not None and PREDICTION_2 is not None),
+              ("and compared them honestly with the result (4.4 and 5.1)", _done(ans_4, "4.4") and _done(ans_5, "5.1")),
+              ("You judged the 20 points and compared them with the change map (3.1 to 3.3)", all(judgement.value.values()) and _done(ans_31, "3.1", "3.2", "3.3")),
+              ("Your code for the fingerprint works (4.1)", CODE_OK),
+              ("You tested the fingerprint in a second place and a control, and show a counterexample (4.5 and 4.6)", _done(ans_4, "4.5", "4.6")),
               ("You used two sources that do not depend on the embeddings (1.3 and 5.2)", _done(ans_1, "1.3") and _done(ans_5, "5.2")),
-              ("You checked three places by eye (table 3.3)", all(_v.strip() for _v in grid_places.value.values())),
-              ("You tested the fingerprint in a second place and a control (4.2)", len(OTHER) == 2),
-              ("and say where it fails (4.2 and 4.3)", _done(ans_4, "4.2", "4.3")),
               ("You show one difference that is not your change and explain it (5.3)", _done(ans_5, "5.3"))]
     mo.md("\n".join(f"* {'✅' if _ok else '⬜'} {_t}" for _t, _ok in _check)
           + "\n\nThis list only checks if something is there, not if it is good.")
@@ -827,7 +1011,7 @@ def _(mo):
     mo.md(r"""
     You hand in two files on Blackboard.
 
-    * **One page (PDF)** with your prediction, the change map, the curve, the search in the second place and your explanation. Somebody who does not know your place should understand it in three minutes. Right-click a figure to copy it.
+    * **One page (PDF)** with your predictions, the change map with your own judgement, the search in the second place, your counterexample and your explanation. Somebody who does not know your place should understand it in three minutes. Right-click a figure to copy it, and mark in at least one figure by hand what the reader should see.
     * **Your notebook (HTML)** with all figures. Click the button below. The notebook runs once more in the background, which takes a minute or two.
     """)
     return
