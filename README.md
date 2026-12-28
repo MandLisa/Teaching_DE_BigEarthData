@@ -20,11 +20,11 @@ Read NDVI curves, build your own feature space, then explore a learned embedding
 
 Compare TESSERA embeddings from 2018 to 2025 at a building site near Berlin. Measure change with the cosine similarity, make a change map, check the area against reported numbers and find out the year.
 
-**Follow a change of your choice** · assignment, individual, about 6 h
+**Follow a change of your choice** · assignment
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/MandLisa/Teaching_DE_BigEarthData/blob/main/TESSERA_assignment_colab_launcher.ipynb)
 
-Choose your own change and predict what the embeddings will show. Judge 20 points by eye and compare them with the change map. Then write the code for the fingerprint of your change and test it in a second place. The assignment sheet with the deadline is on Blackboard.
+Choose your own change and predict what the embeddings will show. Judge 20 points by eye and compare them with the change map. Then write the code for the fingerprint of your change and test it in a second place. An optional extra task leads to a better grade. AI tools are not allowed in the assignment. The assignment sheet with the deadline is on Blackboard.
 
 ## How to start
 
@@ -73,7 +73,3 @@ This is a teaching setup. The published TESSERA embeddings use Sentinel-1 *and* 
 - Zanaga, D. et al. (2022). ESA WorldCover 10 m 2021 v200. [doi:10.5281/zenodo.7254221](https://doi.org/10.5281/zenodo.7254221)
 
 Contains modified Copernicus Sentinel data (2018 to 2025).
-
-## Contact
-
-Lisa Mandl, Z_GIS, University of Salzburg
