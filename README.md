@@ -18,7 +18,7 @@ Read NDVI curves, build your own feature space, then explore a learned embedding
 
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/MandLisa/Teaching_DE_BigEarthData/blob/main/TESSERA_change_colab_launcher.ipynb)
 
-Compare TESSERA embeddings from 2018 to 2025 at a building site near Berlin. Measure change with the cosine similarity, make a change map, check the area against reported numbers and find out the year. At the end you make a short film of the site and download it as a GIF.
+You work for an environmental agency and document where, how much and when forest was cleared for the Tesla factory near Berlin. Compare each pixel with itself through time, make a change map, test your threshold against reported areas, and export a time-lapse of the site.
 
 **Follow a change of your choice** · assignment
 
@@ -46,7 +46,7 @@ All three are [marimo](https://marimo.io) notebooks. They are *reactive*: when y
 **Session 1** uses one prepared file for a study area of about 3 × 3 km in the Salzach valley near Anif, south of Salzburg. It is downloaded automatically from the [release `data-v1`](https://github.com/MandLisa/Teaching_DE_BigEarthData/releases/tag/data-v1) (`aoi_salzburg_anif_2024.npz`, about 47 MB) and contains
 
 - Sentinel-2 L2A for 2024 (10 bands, the two least cloudy days per month, cloud mask from the scene classification layer),
-- TESSERA v2 *nano* embeddings (128 numbers per 10 m pixel), computed from **Sentinel-2 only**,
+- TESSERA v2 *nano* embeddings (128 dimensions per 10 m pixel), computed from **Sentinel-2 only**,
 - ESA WorldCover 2021 on the same grid.
 
 This is a teaching setup. The published TESSERA embeddings use Sentinel-1 *and* Sentinel-2, a larger model and the full preprocessing, so the results of session 1 are not identical to the official product.
@@ -73,7 +73,3 @@ This is a teaching setup. The published TESSERA embeddings use Sentinel-1 *and* 
 - Zanaga, D. et al. (2022). ESA WorldCover 10 m 2021 v200. [doi:10.5281/zenodo.7254221](https://doi.org/10.5281/zenodo.7254221)
 
 Contains modified Copernicus Sentinel data (2018 to 2025).
-
-## Contact
-
-Lisa Mandl, Z_GIS, University of Salzburg

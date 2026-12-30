@@ -428,7 +428,7 @@ def _(PLACE_1, PREDICTION, SIZE_KM, YEARS, difference, load_place, mo):
         ax.set_title(f"Sentinel-2, {IMG_DAY.get(str(year), str(year) + ' (no image)')}")
 
 
-    mo.md(f"Data loaded: {len(YEARS)} years, {H} × {W} pixels of 10 m, 128 numbers per pixel and year.")
+    mo.md(f"Data loaded: {len(YEARS)} years, {H} × {W} pixels of 10 m, 128 dimensions per pixel and year.")
     return (CENTRE_COL, CENTRE_ROW, DIFF, EMB, H, IMG, IMG_DAY, W, photo,)
 
 
@@ -607,7 +607,7 @@ def _(DIFF, IMG, YEARS, col, mark, mo, photo, plt, row, show):
             mark(_a, row.value - _r0, col.value - _c0)
         _a.set_title(_y); _a.axis("off")
     _fig.tight_layout()
-    mo.vstack([_big, mo.md("The same place in every year. Each small image is about 600 m wide."), show(_fig, photo=True)])
+    mo.vstack([_big, mo.md("The same place in every year. Patch size 600 × 600 m."), show(_fig, photo=True)])
     return
 
 
@@ -623,13 +623,12 @@ def _(DIFF, EVENT_YEAR, ORANGE, YEARS, col, mo, np, plt, row, show):
     mo.stop(not np.isfinite(_place + list(STEP.values())).all(), mo.md("This place has no data (for example water). Choose another place."))
 
     _fig, _ax = plt.subplots(1, 2, figsize=(14, 4.6))
-    _ax[0].fill_between(YEARS, 0, _q[:, 2], color="0.88", lw=0, label="3 out of 4 pixels")
-    _ax[0].plot(YEARS, _q[:, 1], color="0.45", label="typical pixel")
+    _ax[0].plot(YEARS, _q[:, 1], color="0.45", label="median of the map")
     _ax[0].plot(YEARS, _place, "o-", color=ORANGE, lw=2.5, label="your place")
     _ax[0].axvline(EVENT_YEAR, color="k", ls="--", lw=1.2, label=f"after your change ({EVENT_YEAR})")
     _ax[0].set_title(f"A  Difference from {_first}"); _ax[0].set_ylabel("difference")
     _ax[1].bar([_y - 0.2 for _y in STEP], list(STEP.values()), 0.4, color=ORANGE, label="your place")
-    _ax[1].bar([_y + 0.2 for _y in STEP], list(STEP_TYPICAL.values()), 0.4, color="0.6", label="typical pixel")
+    _ax[1].bar([_y + 0.2 for _y in STEP], list(STEP_TYPICAL.values()), 0.4, color="0.6", label="median of the map")
     _ax[1].set_title("B  Difference from the year before")
     for _a in _ax:
         _a.legend(frameon=False, fontsize=10); _a.set_xticks(YEARS)
@@ -642,7 +641,7 @@ def _(DIFF, EVENT_YEAR, ORANGE, YEARS, col, mo, np, plt, row, show):
 @app.cell(hide_code=True)
 def _(answers, mo):
     # Text box for your answer
-    ans_32 = answers(("3.4", "In which year does the curve jump, or how does it change over time? Does it stay above the grey area?"))
+    ans_32 = answers(("3.4", "In which year does the curve go up, or how does it change over time? Does it stay clearly above the grey line (half of all pixels changed more, half less)?"))
     mo.vstack(list(ans_32.values()))
     return (ans_32,)
 
@@ -656,10 +655,10 @@ def _(mo):
 
     ### 4.1 Write the code for the fingerprint
 
-    For a pixel, we subtract the embedding before from the embedding after. This gives 128 numbers that describe the change itself. The mean over some pixels of your change is its **fingerprint**.
+    For a pixel, we subtract the embedding before from the embedding after. This gives one value for each of the 128 dimensions. Together they describe the change itself. The mean over some pixels of your change is its **fingerprint**.
     Later we compare the change of every pixel in another place with this fingerprint. The measure is the cosine similarity that you know from the hands-on, only now it does not compare two embeddings but two changes.
 
-    ✏️ Replace `None` in both functions. One or two lines each are enough. `axis=0` works over the pixels, `axis=-1` over the 128 numbers. The cell below tells you if it works.
+    ✏️ Replace `None` in both functions. One or two lines each are enough. `axis=0` works over the pixels, `axis=-1` over the 128 dimensions. The cell below tells you if it works.
     """)
     return
 
@@ -669,12 +668,12 @@ def _():
     # Your code
     def my_fingerprint(before, after):
         """before, after: embeddings of the chosen pixels, shape (number of pixels, 128).
-        Returns 128 numbers, after minus before, averaged over the pixels."""
+        Returns one value per dimension (128), after minus before, averaged over the pixels."""
         return None
 
 
     def my_match(change, fingerprint):
-        """change: shape (rows, columns, 128). fingerprint: 128 numbers.
+        """change: shape (rows, columns, 128). fingerprint: shape (128,).
         Returns the cosine similarity of every pixel with the fingerprint, shape (rows, columns)."""
         return None
     return (my_fingerprint, my_match,)
@@ -737,7 +736,7 @@ def _(mo, setting, store):
 def _(CODE_OK, DIFF, EMB, H, IMG, ORANGE, PLACE_1, W, col, minus_typical, mo, my_fingerprint, np, plt, row, show, threshold, window):
     # Calculate the fingerprint
     def change_vectors(before, after, subtract):
-        """After minus before for every pixel, 128 numbers each, and the typical change of the map."""
+        """After minus before for every pixel, in all 128 dimensions, and the typical change of the map."""
         _d = np.asarray(after, np.float32) - np.asarray(before, np.float32)
         _typical = np.nanmedian(_d.reshape(-1, _d.shape[-1])[::7], axis=0) if subtract else np.zeros(_d.shape[-1], np.float32)
         return _d - _typical, _typical                           # what almost all pixels have in common, for example a dry year
@@ -1005,7 +1004,7 @@ def _():
         change_1: the pixels of your fingerprint in 4.2
         change_2: the pixels in your second place that match (4.5)
         change_control: the changed pixels in your control
-        Returns 128 numbers."""
+        Returns one value per dimension (128)."""
         return None
     return (my_better_fingerprint,)
 
@@ -1029,7 +1028,7 @@ def _(CHANGE_1, FINGERPRINT, FINGER_PIXELS, MATCHES, change_vectors, difference,
         if _f is None:
             _say = "`my_better_fingerprint` still returns None. This step is optional."
         elif np.shape(_f) != (128,) or not np.isfinite(_f).all() or not np.any(_f):
-            _say = f"The result should be 128 numbers, not all zero and without gaps. Now it has the shape {np.shape(_f)}."
+            _say = f"The result should have 128 values, one per dimension, not all zero and without gaps. Now it has the shape {np.shape(_f)}."
         else:
             BETTER = np.asarray(_f, np.float32)
             _say = (f"Your function works. It used {_n[0]} pixels from the first place, {_n[1]} from the second place and {_n[2]} from the control. "
